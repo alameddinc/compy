@@ -17,6 +17,25 @@
   let teamError = "";
   const T = WLNTeam;
 
+  // The popup closes whenever it loses focus (e.g. switching tabs to copy the
+  // key), so what was typed into the connect form is kept for this browser
+  // session — in memory only (storage.session), never written to disk.
+  const DRAFT_KEY = "wln_team_draft";
+  let draft = null; // { server, key }
+  const draftArea = chrome.storage.session || null;
+  function loadDraft() {
+    return new Promise((resolve) => {
+      if (!draftArea) return resolve(null);
+      draftArea.get(DRAFT_KEY, (r) => { void chrome.runtime.lastError; resolve((r && r[DRAFT_KEY]) || null); });
+    });
+  }
+  function saveDraft(next) {
+    draft = next;
+    if (!draftArea) return;
+    if (next && (next.server || next.key)) draftArea.set({ [DRAFT_KEY]: next });
+    else draftArea.remove(DRAFT_KEY);
+  }
+
   const ICON = {
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
@@ -99,6 +118,7 @@
     teamProj = teamInfo ? T.projectFor(teamInfo, pageUrl) : null;
     teamItems = [];
     teamError = "";
+    draft = teamInfo ? null : await loadDraft();
     renderTeamBar();
     render();
     if (!teamInfo) return;
@@ -133,7 +153,7 @@
     const err = teamError ? `<div class="team-err">${esc(teamError)}</div>` : "";
 
     if (!teamInfo) {
-      if (!formOpen && !teamError) {
+      if (!formOpen && !teamError && !draft) {
         bar.innerHTML = `<button id="teamOpen" class="team-link">${esc(T.t("enterKey"))}</button>`;
         $("#teamOpen").addEventListener("click", () => renderTeamBar(true));
         return;
@@ -145,7 +165,16 @@
           <button class="btn btn-primary btn-sm" type="submit">${esc(T.t("connect"))}</button>
         </form>
         ${T.DEFAULT_SERVER ? `<button id="teamOther" class="team-link team-other">${esc(T.t("otherServer"))}</button>` : ""}${err}`;
-      (T.DEFAULT_SERVER ? $("#teamKey") : $("#teamServer")).focus();
+      // Bring back whatever was typed before the popup last closed.
+      if (draft) {
+        if (draft.server) { $("#teamServer").value = draft.server; $("#teamServer").hidden = false; }
+        if (draft.key) $("#teamKey").value = draft.key;
+      }
+      const remember = () => saveDraft({ server: $("#teamServer").value.trim(), key: $("#teamKey").value.trim() });
+      $("#teamServer").addEventListener("input", remember);
+      $("#teamKey").addEventListener("input", remember);
+      // Focus the first field that is still empty.
+      (($("#teamServer").hidden || $("#teamServer").value) ? $("#teamKey") : $("#teamServer")).focus();
       // The server address is pre-filled; only a team with its own server needs to see it.
       const other = $("#teamOther");
       if (other) other.addEventListener("click", () => { $("#teamServer").hidden = false; other.remove(); $("#teamServer").focus(); });
@@ -154,12 +183,10 @@
         const btn = e.target.querySelector("button");
         btn.disabled = true;
         const r = await T.request({ type: "WLN_TEAM_CONNECT", key: $("#teamKey").value, server: $("#teamServer").value });
-        if (r.ok) { teamError = ""; return loadTeam(); }
+        if (r.ok) { teamError = ""; saveDraft(null); return loadTeam(); }
         teamError = T.errorText(r.error);
-        const key = $("#teamKey").value, server = $("#teamServer").value;
-        renderTeamBar(true);
-        $("#teamKey").value = key; $("#teamServer").value = server;
-        if (server !== T.DEFAULT_SERVER && $("#teamOther")) $("#teamOther").click();
+        remember();
+        renderTeamBar(true); // re-renders with the draft filled back in
       });
       return;
     }
@@ -176,7 +203,7 @@
       </div>${err}`;
     $("#teamOut").addEventListener("click", async () => {
       await T.request({ type: "WLN_TEAM_DISCONNECT" });
-      teamError = "";
+      teamError = ""; saveDraft(null);
       loadTeam();
     });
   }
