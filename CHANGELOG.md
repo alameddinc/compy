@@ -2,6 +2,34 @@
 
 All notable changes to Compy. Dates are release-ready, not necessarily store-approval dates.
 
+## 1.4.0
+
+**New — Team mode (optional)**
+- Enter your team's **server address** and your personal **team key** in the popup to join
+  your team. Without a key Compy
+  works exactly as before and makes no network requests.
+- On the pages your team registered for a project, **Done** in the in-page editor also
+  sends the note to the team (one button, no extra step); popup cards get a **Send**
+  button for notes that were not sent yet. Sent notes show their status: new, received,
+  fixed, rejected.
+- **Redesigned popup.** Two labelled buttons for the things people come to do
+  (Screenshot, Page note), a team card that says in words whether the page is followed,
+  a three-step guide when the page has no notes, a labelled **Send** button on unsent
+  cards, and a two-click delete.
+- **Turkish interface.** The popup, the in-page toolbar and editor, and the screenshot
+  overlay follow the browser language (Turkish or English).
+- **Shortcuts row shows what Chrome really assigned.** When a shortcut is taken by
+  another extension the popup says so and links to the shortcuts page.
+- Accessibility: AA contrast for secondary text and status colours, visible keyboard
+  focus in the in-page UI, status shown with a dot and a word (not colour alone),
+  reduced-motion support, larger hit areas.
+- **Screenshot → Send**: write a short note under the toolbar and send the shot you are
+  looking at. The new **Redact** tool draws solid black boxes over anything private.
+- The popup lists your teammates' notes for the current page, with replies.
+- Pages outside your team's projects are never sent. Sending a note does not count as
+  an edit, so it stays out of the Copy-for-AI delta.
+- Team-mode texts follow the browser language (Turkish or English).
+
 ## 1.3.0
 
 **New — Notebooks & manual notes**

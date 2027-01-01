@@ -11,22 +11,42 @@
   let siteNotes = [];    // same origin, other pages
   let hasContent = false;
   let filter = "";
+  let teamInfo = null;   // { server, kisi, takim, projeler } when a key is entered
+  let teamProj = null;   // team project the current page belongs to
+  let teamItems = [];    // this page's requests from teammates (server)
+  let teamError = "";
+  const T = WLNTeam;
+  const L = WLNI18n.t;
+
+  // The popup closes whenever it loses focus (e.g. switching tabs to copy the
+  // key), so what was typed into the connect form is kept for this browser
+  // session — in memory only (storage.session), never written to disk.
+  const DRAFT_KEY = "wln_team_draft";
+  let draft = null; // { server, key }
+  const draftArea = chrome.storage.session || null;
+  function loadDraft() {
+    return new Promise((resolve) => {
+      if (!draftArea) return resolve(null);
+      draftArea.get(DRAFT_KEY, (r) => { void chrome.runtime.lastError; resolve((r && r[DRAFT_KEY]) || null); });
+    });
+  }
+  function saveDraft(next) {
+    draft = next;
+    if (!draftArea) return;
+    if (next && (next.server || next.key)) draftArea.set({ [DRAFT_KEY]: next });
+    else draftArea.remove(DRAFT_KEY);
+  }
 
   const ICON = {
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
     ghost: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10h.01M15 10h.01M4 20V10a8 8 0 0 1 16 0v10l-3-2-2 2-3-2-3 2-2-2Z"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>',
     ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>'
   };
 
-  function timeAgo(ts) {
-    const s = Math.floor((Date.now() - ts) / 1000);
-    if (s < 60) return "just now";
-    const m = Math.floor(s / 60); if (m < 60) return `${m}m ago`;
-    const h = Math.floor(m / 60); if (h < 24) return `${h}h ago`;
-    const d = Math.floor(h / 24); if (d < 30) return `${d}d ago`;
-    return new Date(ts).toLocaleDateString();
-  }
+  const timeAgo = WLNI18n.timeAgo;
   const esc = (s) => (s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   function sendTab(msg) {
@@ -60,7 +80,7 @@
     pageKey = WLN.urlKey(pageUrl);
     const origin = WLN.originOf(pageUrl);
 
-    $("#pageTitle").textContent = (state && state.title) || tab?.title || "This page";
+    $("#pageTitle").textContent = (state && state.title) || tab?.title || L("thisPage");
     try { $("#pageHost").textContent = new URL(pageUrl).host; } catch { $("#pageHost").textContent = ""; }
 
     const all = (await WLN.getAll()).filter((n) => !n.archivedAt); // hide archived
@@ -83,6 +103,166 @@
     notes.sort(byUpdated);
     siteNotes.sort(byUpdated);
     render();
+    loadTeam();
+  }
+
+  /* ---------- team mode ---------- */
+
+  async function loadTeam() {
+    teamInfo = await T.getInfo();
+    teamProj = teamInfo ? T.projectFor(teamInfo, pageUrl) : null;
+    teamItems = [];
+    teamError = "";
+    draft = teamInfo ? null : await loadDraft();
+    renderTeamBar();
+    render();
+    if (!teamInfo) return;
+
+    // Projects can change on the server; a revoked key drops us back to local-only.
+    const fresh = await T.request({ type: "WLN_TEAM_REFRESH" });
+    if (fresh.ok) {
+      teamInfo = fresh.info;
+      teamProj = T.projectFor(teamInfo, pageUrl);
+    } else if (fresh.error === "unauthorized") {
+      teamInfo = null; teamProj = null;
+      teamError = T.errorText("unauthorized");
+      renderTeamBar(); render();
+      return;
+    }
+    if (teamProj) {
+      const r = await T.request({ type: "WLN_TEAM_LIST", url: pageUrl });
+      if (r.ok) {
+        teamItems = r.talepler || [];
+        await reloadState(); // statuses of my own notes may have changed
+      } else {
+        teamError = T.errorText(r.error);
+      }
+    }
+    renderTeamBar();
+    render();
+  }
+
+  function renderTeamBar(formOpen) {
+    const bar = $("#team");
+    bar.hidden = false;
+    const err = teamError ? `<div class="team-err" role="alert">${ICON.alert}<span>${esc(teamError)}</span></div>` : "";
+    $("#shotSub").textContent = L(teamProj ? "shotSubTeam" : "shotSubLocal");
+
+    if (!teamInfo) {
+      if (!formOpen && !teamError && !draft) {
+        bar.innerHTML = `
+          <div class="team-row">
+            <div class="team-txt">
+              <div class="team-main">${esc(L("teamTitle"))}</div>
+              <div class="team-sub">${esc(L("teamSub"))}</div>
+            </div>
+            <button id="teamOpen" class="btn btn-sm team-cta" type="button">${esc(L("teamEnter"))}</button>
+          </div>`;
+        $("#teamOpen").addEventListener("click", () => renderTeamBar(true));
+        return;
+      }
+      bar.innerHTML = `
+        <form id="teamForm" class="team-form" novalidate>
+          <div class="field" id="teamServerField" ${T.DEFAULT_SERVER ? "hidden" : ""}>
+            <label for="teamServer">${esc(L("serverLabel"))}</label>
+            <input id="teamServer" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" value="${esc(T.DEFAULT_SERVER)}" />
+            <small>${esc(L("serverHelp"))}</small>
+          </div>
+          <div class="field">
+            <label for="teamKey">${esc(L("keyLabel"))}</label>
+            <input id="teamKey" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="${esc(T.t("keyPlaceholder"))}" />
+            <small>${esc(L("keyHelp"))}</small>
+          </div>
+          <div class="team-form-foot">
+            <button class="btn btn-primary" type="submit">${esc(T.t("connect"))}</button>
+            <button id="teamCancel" class="btn btn-ghost" type="button">${esc(L("cancel"))}</button>
+          </div>
+        </form>
+        ${T.DEFAULT_SERVER ? `<button id="teamOther" class="team-link" type="button">${esc(T.t("otherServer"))}</button>` : ""}${err}`;
+      const serverField = $("#teamServerField");
+      // Bring back whatever was typed before the popup last closed.
+      if (draft) {
+        if (draft.server) { $("#teamServer").value = draft.server; serverField.hidden = false; }
+        if (draft.key) $("#teamKey").value = draft.key;
+      }
+      const remember = () => saveDraft({ server: $("#teamServer").value.trim(), key: $("#teamKey").value.trim() });
+      $("#teamServer").addEventListener("input", remember);
+      $("#teamKey").addEventListener("input", remember);
+      // Focus the first field that is still empty.
+      ((serverField.hidden || $("#teamServer").value) ? $("#teamKey") : $("#teamServer")).focus();
+      // The server address is pre-filled; only a team with its own server needs to see it.
+      const other = $("#teamOther");
+      if (other) other.addEventListener("click", () => { serverField.hidden = false; other.remove(); $("#teamServer").focus(); });
+      $("#teamCancel").addEventListener("click", () => { teamError = ""; saveDraft(null); renderTeamBar(); });
+      $("#teamForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = e.target.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        btn.textContent = L("connecting");
+        const r = await T.request({ type: "WLN_TEAM_CONNECT", key: $("#teamKey").value, server: $("#teamServer").value });
+        if (r.ok) { teamError = ""; saveDraft(null); return loadTeam(); }
+        teamError = T.errorText(r.error);
+        remember();
+        renderTeamBar(true); // re-renders with the draft filled back in
+      });
+      return;
+    }
+
+    const who = [teamInfo.takim && teamInfo.takim.ad, teamInfo.kisi && teamInfo.kisi.ad].filter(Boolean).join(" · ");
+    bar.innerHTML = `
+      <div class="team-row">
+        <span class="team-dot ${teamProj ? "on" : ""}" aria-hidden="true"></span>
+        <div class="team-txt" title="${esc(teamInfo.server || "")}">
+          <div class="team-main">${esc(teamProj ? (teamProj.ad || L("tracked")) : T.t("notTeamPage"))}</div>
+          <div class="team-who">${teamProj ? esc(L("tracked")) + " · " : ""}${esc(who)}</div>
+          <div class="team-who team-server">${esc(hostOf(teamInfo.server || ""))}</div>
+        </div>
+        <button id="teamOut" class="team-link" type="button">${esc(T.t("disconnect"))}</button>
+      </div>${err}`;
+    $("#teamOut").addEventListener("click", async () => {
+      await T.request({ type: "WLN_TEAM_DISCONNECT" });
+      teamError = ""; saveDraft(null);
+      loadTeam();
+    });
+  }
+
+  function statusPill(durum) {
+    return `<span class="st st-${esc(durum || "yeni")}">${esc(T.statusLabel(durum))}</span>`;
+  }
+
+  async function sendNote(n, btn) {
+    btn.disabled = true;
+    const lbl = btn.querySelector("span");
+    if (lbl) lbl.textContent = T.t("sending");
+    const r = await T.request({ type: "WLN_TEAM_SEND", noteId: n.id });
+    if (r.ok) { teamError = ""; await reloadState(); }
+    else { teamError = T.errorText(r.error); btn.disabled = false; if (lbl) lbl.textContent = T.t("retry"); }
+    renderTeamBar();
+  }
+
+  // A teammate's request on this page (read-only here; replies and status
+  // changes happen on the team page).
+  function teamCard(x) {
+    const el = document.createElement("div");
+    el.className = "card card-team";
+    const quote = x.konum && x.konum.quote ? `<div class="card-quote">${esc(x.konum.quote)}</div>` : "";
+    const replies = (Array.isArray(x.cevaplar) ? x.cevaplar : []).map((c) =>
+      `<div class="card-reply"><b>${esc((c.yazan && c.yazan.ad) || "")}</b> ${esc(c.metin || "")}</div>`).join("");
+    const when = Date.parse(x.zaman || x.sunucu_zamani || "");
+    el.innerHTML = `
+      <div class="card-rail" style="background:var(--primary)"></div>
+      <div class="card-body">
+        ${quote}
+        <div class="card-note">${esc(x.not || "")}</div>
+        ${replies}
+        <div class="card-meta">
+          ${statusPill(x.durum)}
+          <span class="card-time">${esc((x.yazan && x.yazan.ad) || "")}</span>
+          ${x.ekran_goruntusu ? `<span class="card-time">${esc(T.t("hasShot"))}</span>` : ""}
+          ${when ? `<span class="card-time">${timeAgo(when)}</span>` : ""}
+        </div>
+      </div>`;
+    return el;
   }
 
   const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
@@ -91,8 +271,8 @@
     const orphans = notes.filter((n) => n.orphaned).length;
     const el = $("#counts");
     el.innerHTML = "";
-    if (notes.length) el.insertAdjacentHTML("beforeend", `<span class="pill">${notes.length} note${notes.length > 1 ? "s" : ""}</span>`);
-    if (orphans) el.insertAdjacentHTML("beforeend", `<span class="pill warn" title="Highlights not currently visible on the page">${ICON.ghost} ${orphans} lost</span>`);
+    if (notes.length) el.insertAdjacentHTML("beforeend", `<span class="pill">${esc(notes.length === 1 ? L("notesOne") : L("notesMany", { n: notes.length }))}</span>`);
+    if (orphans) el.insertAdjacentHTML("beforeend", `<span class="pill warn" title="${esc(L("lostTitle"))}">${ICON.ghost} ${esc(L("lost", { n: orphans }))}</span>`);
   }
 
   function matches(n) {
@@ -117,35 +297,41 @@
     const onShown = notes.filter(matches);
     const siteShown = siteNotes.filter(matches);
 
-    if (!notes.length && !siteNotes.length) return renderEmpty();
+    // Teammates' requests: everything on the server that isn't one of my own notes here.
+    const ownIds = new Set(notes.map((n) => String(n.id).toLowerCase()));
+    const teamShown = teamProj ? teamItems.filter((x) => !ownIds.has(String(x.id).toLowerCase())) : [];
+
+    if (!notes.length && !siteNotes.length && !teamShown.length) return renderEmpty();
 
     listEl.innerHTML = "";
     if (onShown.length) {
       for (const n of onShown) listEl.appendChild(card(n));
     } else if (notes.length === 0 && siteShown.length && !filter) {
-      listEl.appendChild(divider("Nothing highlighted on this page yet", ""));
+      listEl.appendChild(divider(L("nothingHere"), ""));
     }
     if (siteShown.length) {
-      listEl.appendChild(divider("Elsewhere on this site", siteShown.length));
+      listEl.appendChild(divider(L("elsewhere"), siteShown.length));
       for (const n of siteShown) listEl.appendChild(card(n, true));
     }
-    if (!onShown.length && !siteShown.length) {
-      listEl.innerHTML = `<div class="empty"><p>No notes match “${esc(filter)}”.</p></div>`;
+    if (teamShown.length) {
+      listEl.appendChild(divider(T.t("fromTeam"), teamShown.length));
+      for (const x of teamShown) listEl.appendChild(teamCard(x));
+    }
+    if (!onShown.length && !siteShown.length && !teamShown.length) {
+      listEl.innerHTML = `<div class="empty"><p>${esc(L("noMatch", { q: filter }))}</p></div>`;
     }
   }
 
   function renderEmpty() {
     listEl.innerHTML = `
       <div class="empty">
-        <div class="empty-ico">
-          <svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        </div>
-        <h3>No notes on this page yet</h3>
-        <p>Select any text, then pick a color or add a note.</p>
-        <div class="hintrow">
-          <span class="hint"><kbd>Alt</kbd><kbd>⇧</kbd><kbd>H</kbd> highlight the selection</span>
-          <span class="hint"><kbd>Alt</kbd><kbd>⇧</kbd><kbd>N</kbd> highlight and add a note</span>
-        </div>
+        <h3>${esc(L("emptyTitle"))}</h3>
+        <ol class="steps">
+          <li><span class="num">1</span>${esc(L("step1"))}</li>
+          <li><span class="num">2</span>${esc(L("step2"))}</li>
+          <li><span class="num">3</span>${esc(L(teamProj ? "step3Team" : "step3Local"))}</li>
+        </ol>
+        <p>${esc(L("emptyOr"))}</p>
       </div>`;
   }
 
@@ -162,38 +348,42 @@
     el.className = external ? "card card-ext" : "card";
     el.dataset.id = n.id;
     const head = isPage
-      ? `<div class="card-quote"><span class="tag-page">PAGE NOTE</span></div>`
+      ? `<div class="card-quote"><span class="tag-page">${esc(L("pageNoteTag"))}</span></div>`
       : `<div class="card-quote">${esc(n.quote)}</div>`;
     const body = comments.length
       ? comments.map((c, i) => `<div class="card-note">${i > 0 ? '<span class="cnum">' + (i + 1) + '</span>' : ""}${esc(c)}</div>`).join("")
-      : `<div class="card-note" style="font-style:italic;color:var(--text-3)">No note yet — click to add</div>`;
+      : `<div class="card-note empty-note">${esc(L("noNoteYet"))}</div>`;
     const where = external
       ? `<span class="card-time card-where" title="${esc(n.url)}">${ICON.ext} ${esc(n.title || hostOf(n.url))}</span>`
       : "";
-    const tagRow = `<div class="card-tags"><span class="ntag" style="background:${color.hl};color:${color.ink}">${esc(color.label)}</span></div>`;
+    const tagRow = isPage ? "" : `<span class="card-tags"><span class="ntag" style="background:${color.hl};color:${color.ink}">${esc(color.label)}</span></span>`;
+    const canSend = !external && teamProj && !(n.team && n.team.sentAt) && comments.length;
     el.innerHTML = `
       <div class="card-rail" style="background:${color.dot}"></div>
       <div class="card-body">
         ${head}
         ${body}
-        ${tagRow}
         <div class="card-meta">
+          ${tagRow}
           ${where}
-          ${n.orphaned ? `<span class="tag-orphan">${ICON.ghost} not on page</span>` : ""}
-          ${comments.length > 1 ? `<span class="card-time">${comments.length} notes</span>` : ""}
+          ${n.team && n.team.sentAt ? statusPill(n.team.durum) : ""}
+          ${n.orphaned ? `<span class="tag-orphan">${ICON.ghost} ${esc(L("notOnPage"))}</span>` : ""}
+          ${comments.length > 1 ? `<span class="card-time">${esc(L("notesCount", { n: comments.length }))}</span>` : ""}
           <span class="card-time">${timeAgo(n.updatedAt)}</span>
         </div>
       </div>
       <div class="card-actions">
         ${external
-          ? `<button class="mini" data-act="open" title="Open this page" aria-label="Open">${ICON.ext}</button>`
-          : `<button class="mini" data-act="edit" title="Edit notes" aria-label="Edit">${ICON.edit}</button>`}
-        <button class="mini danger" data-act="del" title="Delete" aria-label="Delete">${ICON.trash}</button>
-      </div>`;
+          ? `<button class="mini" data-act="open" title="${esc(L("open"))}" aria-label="${esc(L("open"))}">${ICON.ext}</button>`
+          : `<button class="mini" data-act="edit" title="${esc(L("edit"))}" aria-label="${esc(L("edit"))}">${ICON.edit}</button>`}
+        <button class="mini danger" data-act="del" title="${esc(L("del"))}" aria-label="${esc(L("del"))}">${ICON.trash}</button>
+      </div>
+      ${canSend ? `<button class="btn btn-primary btn-sm card-send" data-act="send" type="button">${ICON.send}<span>${esc(T.t("send"))}</span></button>` : ""}`;
 
     el.addEventListener("click", async (e) => {
       const act = e.target.closest("[data-act]")?.dataset.act;
-      if (act === "del") return del(n.id, el);
+      if (act === "del") return askDelete(n.id, el, e.target.closest("[data-act]"));
+      if (act === "send") return sendNote(n, e.target.closest("[data-act]"));
       if (external || act === "open") {
         // Off-page note: navigate to its page (highlight re-anchors there).
         chrome.tabs.create({ url: n.url });
@@ -220,25 +410,23 @@
 
     const box = document.createElement("div");
     box.className = "inline-edit";
-    box.style.cssText = "grid-column:1 / -1; margin-top:8px;";
-    const taStyle = "width:100%;resize:vertical;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;background:var(--surface-2);color:var(--text);outline:none;";
 
     let texts = commentsOf(n);
     if (!texts.length) texts = [""];
 
     function rowsHTML() {
       return texts.map((t, i) => `
-        <div class="ie-row" data-i="${i}" style="display:flex;gap:6px;align-items:flex-start;margin-bottom:6px;">
-          <textarea class="ie-text" rows="2" placeholder="${i === 0 ? "Write a note…" : "Another note…"}" style="${taStyle}">${esc(t)}</textarea>
-          ${texts.length > 1 ? `<button class="mini danger ie-del" data-i="${i}" title="Remove" style="flex:none;">${ICON.trash}</button>` : ""}
+        <div class="ie-row" data-i="${i}">
+          <textarea class="ie-text" rows="2" placeholder="${esc(L(i === 0 ? "writeNote" : "anotherNote"))}" aria-label="${esc(L(i === 0 ? "writeNote" : "anotherNote"))}">${esc(t)}</textarea>
+          ${texts.length > 1 ? `<button class="mini danger ie-del" data-i="${i}" title="${esc(L("remove"))}" aria-label="${esc(L("remove"))}">${ICON.trash}</button>` : ""}
         </div>`).join("");
     }
     box.innerHTML = `
       <div class="ie-rows">${rowsHTML()}</div>
-      <button class="ie-add" style="font-size:12px;color:var(--primary);font-weight:600;padding:2px 0;margin-bottom:8px;">+ Add another note</button>
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div class="ie-colors" style="display:flex;gap:6px;">${isPage ? "" : Object.keys(WLN.COLORS).map((k) => `<button class="ie-sw" data-color="${k}" title="${WLN.COLORS[k].label}" style="width:20px;height:20px;border-radius:50%;background:${WLN.COLORS[k].dot};border:2px solid ${k === n.color ? "var(--text)" : "transparent"};"></button>`).join("")}</div>
-        <button class="btn btn-primary btn-sm ie-save">Save</button>
+      <button class="ie-add" type="button">${esc(L("addAnother"))}</button>
+      <div class="ie-foot">
+        <div class="ie-colors">${isPage ? "" : Object.keys(WLN.COLORS).map((k) => `<button class="ie-sw ${k === n.color ? "on" : ""}" data-color="${k}" title="${esc(WLN.COLORS[k].label)}" aria-label="${esc(WLN.COLORS[k].label)}" style="--sw:${WLN.COLORS[k].dot}"></button>`).join("")}</div>
+        <button class="btn btn-primary btn-sm ie-save" type="button">${esc(L("save"))}</button>
       </div>`;
     box.addEventListener("click", (e) => e.stopPropagation());
     el.appendChild(box);
@@ -263,7 +451,7 @@
       const sw = e.target.closest(".ie-sw"); if (!sw) return;
       n.color = sw.dataset.color;
       await WLN.update(n.id, { color: n.color });
-      box.querySelectorAll(".ie-sw").forEach((b) => b.style.borderColor = b.dataset.color === n.color ? "var(--text)" : "transparent");
+      box.querySelectorAll(".ie-sw").forEach((b) => b.classList.toggle("on", b.dataset.color === n.color));
       const rail = el.querySelector(".card-rail"); if (rail) rail.style.background = WLN.COLORS[n.color].dot;
     });
     const save = async () => {
@@ -273,6 +461,18 @@
     box.querySelector(".ie-save").addEventListener("click", save);
     box.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") save(); });
     if (autoAdd) firstTa.focus();
+  }
+
+  // Two clicks to delete: the first turns the bin into "Delete?" for a moment.
+  function askDelete(id, el, btn) {
+    if (btn.classList.contains("confirm")) return del(id, el);
+    btn.classList.add("confirm");
+    btn.textContent = L("delConfirm");
+    setTimeout(() => {
+      if (!btn.isConnected) return;
+      btn.classList.remove("confirm");
+      btn.innerHTML = ICON.trash;
+    }, 3000);
   }
 
   async function del(id, el) {
@@ -308,7 +508,13 @@
   });
   $("#addPageNote").addEventListener("click", async () => {
     if (!pageUrl) return;
-    const rec = await WLN.addPageNote(pageUrl, $("#pageTitle").textContent || "This page", "");
+    // Same path as the keyboard shortcut: the note opens in the page editor,
+    // where the one button saves it (and sends it on a team page).
+    if (hasContent) {
+      const r = await sendTab({ type: "WLN_ADD_PAGE_NOTE" });
+      if (r && r.ok) return window.close();
+    }
+    const rec = await WLN.addPageNote(pageUrl, $("#pageTitle").textContent || L("thisPage"), "");
     await reloadState();
     const el = listEl.querySelector(`.card[data-id="${rec.id}"]`);
     if (el) toggleInline({ ...rec, orphaned: false }, el, true);
@@ -334,20 +540,53 @@
   // Quick "Copy for AI" — this SITE's new & changed tasks (domain-versioned).
   $("#copyAi").addEventListener("click", async () => {
     const domainNotes = notes.concat(siteNotes);
-    if (!domainNotes.length) return toast("No notes on this site");
+    if (!domainNotes.length) return toast(L("tNoNotes"));
     const origin = WLN.originOf(pageUrl);
     const info = await WLN.exportInfo(origin, domainNotes);
-    if (!info.changed.length) return toast(`Nothing new since v${info.sinceVersion || 0}`);
+    if (!info.changed.length) return toast(L("tNothingNew", { v: info.sinceVersion || 0 }));
     const ctx = (await WLN.getSettings()).exportContext || "";
     const md = WLNExport.toMarkdownVersioned(
       [{ host: hostOf(pageUrl) || origin, url: pageUrl, version: info.version, sinceVersion: info.sinceVersion, mode: "delta", notes: info.changed }],
       { title: "Compy — task list", context: ctx, at: Date.now(), mode: "delta" }
     );
     try { await navigator.clipboard.writeText(md); }
-    catch { return toast("Clipboard blocked — open the dashboard to export"); }
+    catch { return toast(L("tClipboard")); }
     await WLN.commitExport(origin, { version: info.version, mode: "delta", snapshot: info.snapshot, text: md, count: info.changed.length });
-    toast(`Copied v${info.version} · ${info.changed.length} new since v${info.sinceVersion || 0}`);
+    toast(L("tCopied", { v: info.version, n: info.changed.length, s: info.sinceVersion || 0 }));
   });
 
+  /* ---------- static labels + the shortcuts Chrome really assigned ---------- */
+
+  function applyLabels() {
+    document.documentElement.lang = WLNI18n.lang();
+    document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = L(el.dataset.t); });
+    $("#copyAi").title = L("copyAiTitle");
+    $("#openDash").title = L("boardTitle");
+    $("#search").placeholder = L("filter");
+    $("#search").setAttribute("aria-label", L("filter"));
+    $("#pageTitle").textContent = L("thisPage");
+    $("#shotSub").textContent = L("shotSubLocal");
+  }
+
+  // Chrome silently leaves a suggested shortcut unassigned when another
+  // extension already uses it, so show what is set instead of what we asked for.
+  function renderShortcuts() {
+    const box = $("#shortcuts");
+    const want = [["highlight-selection", "scHighlight"], ["add-page-note", "scPage"], ["capture-screenshot", "scShot"], ["open-dashboard", "scBoard"]];
+    const done = (cmds) => {
+      const by = new Map((cmds || []).map((c) => [c.name, c.shortcut || ""]));
+      const set = want.filter(([name]) => by.get(name));
+      const link = `<button id="scSet" type="button">${esc(L("scSet"))}</button>`;
+      box.innerHTML = set.map(([name, label]) =>
+        `<span>${WLNI18n.keys(by.get(name)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}<span class="sc-lbl">${esc(L(label))}</span></span>`).join("")
+        + (set.length < want.length ? `<span>${set.length ? "" : esc(L("scNone")) + " "}${link}</span>` : "");
+      const b = $("#scSet");
+      if (b) b.addEventListener("click", () => { chrome.tabs.create({ url: "chrome://extensions/shortcuts" }); window.close(); });
+    };
+    try { chrome.commands.getAll(done); } catch { done([]); }
+  }
+
+  applyLabels();
+  renderShortcuts();
   load();
 })();

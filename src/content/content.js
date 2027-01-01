@@ -10,10 +10,13 @@
     url: location.href,
     notes: [],                 // notes for current urlKey
     status: new Map(),         // id -> 'painted' | 'orphaned'
+    teamProj: null,            // team project this page belongs to (null = local only)
     suppress: false            // ignore self-inflicted mutations
   };
 
   const pageTitle = () => document.title || location.href;
+  // Window size when the note was made — layout bugs usually depend on it.
+  const viewport = () => ({ w: window.innerWidth, h: window.innerHeight });
 
   /* ---------- restore / orphan tracking ---------- */
 
@@ -45,8 +48,15 @@
     updateBadge();
   }
 
+  // Team mode: is this page inside one of the user's team projects?
+  async function refreshTeam() {
+    const info = window.WLNTeam ? await WLNTeam.getInfo() : null;
+    state.teamProj = info ? WLNTeam.projectFor(info, location.href) : null;
+  }
+
   async function loadForCurrentUrl() {
     state.url = location.href;
+    await refreshTeam();
     state.notes = await WLN.getForUrl(state.url);
     state.status.clear();
     restoreAll();
@@ -94,6 +104,8 @@
   /* ---------- selection toolbar ---------- */
 
   let toolbar, editor;
+  const L = (key, vars) => (window.WLNI18n ? WLNI18n.t(key, vars) : key);
+  const escAttr = (v) => String(v || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   function buildToolbar() {
     toolbar = document.createElement("div");
@@ -102,22 +114,25 @@
     toolbar.style.display = "none";
     const colors = Object.keys(WLN.COLORS).map((key) => {
       const c = WLN.COLORS[key];
-      return `<button class="wln-swatch" data-color="${key}" aria-label="${c.label}" style="--sw:${c.dot}"></button>`;
+      return `<button class="wln-swatch" type="button" data-color="${key}" aria-label="${escAttr(c.label)}" style="--sw:${c.dot}"></button>`;
     }).join("");
+    toolbar.setAttribute("role", "toolbar");
     toolbar.innerHTML = `
-      <div class="wln-swatches">${colors}</div>
+      <button class="wln-tb-btn" data-act="note" type="button" title="${escAttr(L("tbNoteTitle"))}">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        ${escAttr(L("tbNote"))}
+      </button>
       <span class="wln-sep"></span>
-      <button class="wln-tb-btn" data-act="note" title="Highlight + add note">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        Note
-      </button>`;
+      <div class="wln-swatches">${colors}</div>`;
     document.body.appendChild(toolbar);
 
     toolbar.addEventListener("mousedown", (e) => e.preventDefault()); // keep selection
     toolbar.addEventListener("click", (e) => {
       const sw = e.target.closest(".wln-swatch");
       const nb = e.target.closest('[data-act="note"]');
-      if (sw) createFromSelection(sw.dataset.color, false);
+      // On a team page a highlight is feedback in the making: open the editor
+      // right away so the note field and the Send button are in front of the user.
+      if (sw) createFromSelection(sw.dataset.color, !!state.teamProj);
       else if (nb) createFromSelection(WLN.DEFAULT_COLOR, true);
     });
     wireSwatchTips(toolbar.querySelector(".wln-swatches"));
@@ -240,6 +255,7 @@
       textPos: desc.textPos,
       selector: cssPath(startEl),
       section: nearestSection(startEl),
+      viewport: viewport(),
       color
     });
     state.notes.push(note);
@@ -261,23 +277,25 @@
     editor.style.display = "none";
     editor.innerHTML = `
       <div class="wln-ed-quote"></div>
-      <textarea class="wln-ed-text" placeholder="Add a note…" rows="3"></textarea>
+      <textarea class="wln-ed-text" rows="3"></textarea>
       <div class="wln-ed-row">
         <div class="wln-ed-colors"></div>
         <div class="wln-ed-actions">
-          <button class="wln-ed-del" title="Delete highlight">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+          <button class="wln-ed-del" type="button" title="${escAttr(L("delHighlight"))}" aria-label="${escAttr(L("delHighlight"))}">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
           </button>
-          <button class="wln-ed-done">Done</button>
+          <button class="wln-ed-done" type="button"></button>
         </div>
-      </div>`;
+      </div>
+      <div class="wln-ed-to" hidden></div>
+      <div class="wln-ed-msg" role="status" hidden></div>`;
     document.body.appendChild(editor);
     editor.addEventListener("mousedown", (e) => e.stopPropagation());
 
     const colors = editor.querySelector(".wln-ed-colors");
     colors.innerHTML = Object.keys(WLN.COLORS).map((key) => {
       const c = WLN.COLORS[key];
-      return `<button class="wln-swatch" data-color="${key}" aria-label="${c.label}" style="--sw:${c.dot}"></button>`;
+      return `<button class="wln-swatch" type="button" data-color="${key}" aria-label="${escAttr(c.label)}" style="--sw:${c.dot}"></button>`;
     }).join("");
     wireSwatchTips(colors);
   }
@@ -294,7 +312,7 @@
     const q = editor.querySelector(".wln-ed-quote");
     const colorsRow = editor.querySelector(".wln-ed-colors");
     if (isPage) {
-      q.textContent = "📄 Page note — not tied to any text";
+      q.textContent = L("edPageLabel");
       q.classList.add("wln-ed-pagelabel");
       colorsRow.style.display = "none";
     } else {
@@ -304,6 +322,7 @@
     }
     ta.value = note.note || "";
     autoGrow(ta);
+    syncSendButton(note);
 
     editor.querySelectorAll(".wln-ed-colors .wln-swatch").forEach((b) =>
       b.classList.toggle("wln-active", b.dataset.color === note.color));
@@ -324,7 +343,7 @@
 
   async function createPageNote() {
     if (!alive()) return cleanup();
-    const note = await WLN.addPageNote(location.href, pageTitle(), "");
+    const note = await WLN.add({ type: "page", url: location.href, title: pageTitle(), viewport: viewport() });
     state.notes.push(note);
     updateBadge();
     hideToolbar();
@@ -354,6 +373,71 @@
     ta.style.height = Math.min(ta.scrollHeight, 260) + "px";
   }
 
+  /* ---------- team: send the open note ---------- */
+
+  function editorMsg(text) {
+    const m = editor.querySelector(".wln-ed-msg");
+    m.textContent = text || "";
+    m.hidden = !text;
+  }
+
+  // One button. On a page inside a team project "Done" also sends the note;
+  // everywhere else it only closes the editor.
+  function syncSendButton(note) {
+    const btn = editor.querySelector(".wln-ed-done");
+    const ta = editor.querySelector(".wln-ed-text");
+    const pending = teamPending(note);
+    editorMsg("");
+    btn.disabled = false;
+    btn.classList.toggle("wln-ed-sends", pending);
+    // Where the note goes is said in words: the button reads "Send" only when it sends.
+    btn.innerHTML = pending ? SEND_ICON + `<span>${escAttr(WLNTeam.t("send"))}</span>` : `<span>${escAttr(L("done"))}</span>`;
+    btn.title = pending ? L("edGoesTo", { p: state.teamProj.ad || "" }) : "";
+    ta.placeholder = L(pending ? "edPlaceholderTeam" : "edPlaceholder");
+    ta.setAttribute("aria-label", ta.placeholder);
+    const to = editor.querySelector(".wln-ed-to");
+    to.hidden = !pending;
+    to.textContent = pending ? L("edGoesTo", { p: state.teamProj.ad || "" }) : "";
+  }
+  const SEND_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>';
+  const setDoneLabel = (text) => { const sp = editor.querySelector(".wln-ed-done span"); if (sp) sp.textContent = text; };
+
+  function teamPending(note) {
+    return !!(state.teamProj && window.WLNTeam && note && !(note.team && note.team.sentAt));
+  }
+
+  async function doneEditing() {
+    if (!alive()) return cleanup();
+    const id = editingId;
+    const note = noteById(id);
+    if (!id || !note || !teamPending(note)) return closeEditor();
+    const btn = editor.querySelector(".wln-ed-done");
+    if (btn.disabled) return;
+    const ta = editor.querySelector(".wln-ed-text");
+    const text = ta.value;
+    if (!text.trim()) { editorMsg(WLNTeam.t("noteRequired")); ta.focus(); return; }
+
+    // Flush the pending autosave so the server gets exactly what is on screen.
+    clearTimeout(saveTimer);
+    await WLN.setPrimaryComment(id, text);
+    note.note = text;
+
+    btn.disabled = true;
+    setDoneLabel(WLNTeam.t("sending"));
+    editorMsg("");
+    const r = await WLNTeam.request({ type: "WLN_TEAM_SEND", noteId: id });
+    if (r.ok) note.team = r.team;
+    if (editingId !== id) return; // editor moved on while we were waiting
+    if (r.ok) {
+      setDoneLabel(WLNTeam.t("sent"));
+      setTimeout(() => { if (editingId === id) closeEditor(); }, 700);
+    } else {
+      btn.disabled = false;
+      setDoneLabel(WLNTeam.t("retry"));
+      editorMsg(WLNTeam.errorText(r.error));
+    }
+  }
+
   function wireEditor() {
     const ta = editor.querySelector(".wln-ed-text");
     ta.addEventListener("input", () => {
@@ -372,9 +456,9 @@
     });
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { closeEditor(); }
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { closeEditor(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { doneEditing(); }
     });
-    editor.querySelector(".wln-ed-done").addEventListener("click", closeEditor);
+    editor.querySelector(".wln-ed-done").addEventListener("click", doneEditing);
     editor.querySelector(".wln-ed-del").addEventListener("click", async () => {
       if (!editingId) return;
       await deleteNote(editingId);
@@ -549,6 +633,11 @@
     watchSpaNavigation();
     loadForCurrentUrl();
   }
+
+  // Key entered / removed / projects changed elsewhere → re-check this page.
+  if (window.WLNTeam) WLNTeam.onChanged(() => {
+    refreshTeam().then(() => { if (editingId && noteById(editingId)) syncSendButton(noteById(editingId)); });
+  });
 
   // Load merged colors (custom + renamed labels) before building UI.
   WLN.loadColors().finally(() => {

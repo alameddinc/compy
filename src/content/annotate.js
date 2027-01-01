@@ -39,17 +39,27 @@
   function close() {
     if (host && host.parentNode) host.parentNode.removeChild(host);
     host = null;
+    sendPanel = null;
+    sentNoteId = null;
     document.removeEventListener("keydown", onKey, true);
   }
 
   function onKey(e) {
     if (!host) return;
+    const typing = e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA");
+    if (typing && e.key !== "Escape") return; // leave Ctrl+Z etc. to the text field
     if (e.key === "Escape") { e.preventDefault(); close(); }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
   }
 
   // ---- state (module-scoped, single overlay) ----
   let ctx, canvas, image, shapes, tool, color, lineW, dragging, start, hint, textInput;
+  let sendPanel = null;   // team mode: note + Send row under the toolbar
+  let sentNoteId = null;  // note created for this shot (reused when retrying)
+  const Team = () => global.WLNTeam || null;
+  const tt = (key, fallback) => (Team() ? Team().t(key) : fallback);
+  const L = (key, fallback) => (global.WLNI18n ? global.WLNI18n.t(key) : fallback);
+  let dlBtn = null;
 
   function build(img) {
     image = img;
@@ -59,7 +69,7 @@
     dragging = false;
     start = null;
 
-    host = el("div", { "data-wln-ui": "", role: "dialog", "aria-label": "Annotate screenshot" }, {
+    host = el("div", { "data-wln-ui": "", role: "dialog", "aria-modal": "true", "aria-label": L("dialog", "Annotate screenshot") }, {
       position: "fixed", inset: "0", zIndex: String(Z),
       background: "rgba(12,10,20,.82)", backdropFilter: "blur(2px)",
       display: "flex", flexDirection: "column", alignItems: "center",
@@ -67,6 +77,17 @@
     });
 
     host.appendChild(buildToolbar());
+    // Team mode: on a team-project page, offer to send the (reviewed) shot.
+    const T = Team();
+    if (T) T.getInfo().then((info) => {
+      const proje = info ? T.projectFor(info, location.href) : null;
+      if (proje && host && !sendPanel) {
+        sendPanel = buildSendPanel(proje);
+        // One primary action per screen: with Send on offer, Download steps back.
+        if (dlBtn) Object.assign(dlBtn.style, { background: "#fff", color: "#16181d", border: "1px solid #e5e7eb" });
+        host.insertBefore(sendPanel, host.children[1] || null);
+      }
+    });
 
     const stage = el("div", null, {
       flex: "1", width: "100%", display: "grid", placeItems: "center",
@@ -104,9 +125,11 @@
     });
 
     const tools = [
-      ["box", "Box", icon('<rect x="4" y="5" width="16" height="14" rx="2"/>')],
-      ["arrow", "Arrow", icon('<path d="M5 19 19 5"/><path d="M11 5h8v8"/>')],
-      ["text", "Text", icon('<path d="M5 6h14M12 6v13M9 19h6"/>')]
+      ["box", L("box", "Box"), icon('<rect x="4" y="5" width="16" height="14" rx="2"/>')],
+      ["arrow", L("arrow", "Arrow"), icon('<path d="M5 19 19 5"/><path d="M11 5h8v8"/>')],
+      ["text", L("text", "Text"), icon('<path d="M5 6h14M12 6v13M9 19h6"/>')],
+      // Solid black box: hides passwords, tokens, personal data before sharing.
+      ["redact", tt("redact", "Redact"), icon('<rect x="3" y="8" width="18" height="8" rx="1.5" fill="currentColor"/>')]
     ];
     const toolBtns = {};
     for (const [key, label, svg] of tools) {
@@ -120,8 +143,8 @@
     bar.appendChild(sep());
 
     for (const c of PALETTE) {
-      const sw = el("button", { "aria-label": "color", title: c }, {
-        width: "22px", height: "22px", borderRadius: "50%", cursor: "pointer",
+      const sw = el("button", { type: "button", "aria-label": L("color", "Colour") + " " + c }, {
+        width: "24px", height: "24px", borderRadius: "50%", cursor: "pointer",
         background: c, border: c === "#ffffff" ? "1px solid #d1d5db" : "1px solid rgba(0,0,0,.12)",
         outline: "2px solid transparent", padding: "0"
       });
@@ -136,16 +159,20 @@
     }
 
     bar.appendChild(sep());
-    bar.appendChild(mkBtn(icon('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-1"/>') + '<span style="margin-left:5px">Undo</span>', undo));
-    const dl = mkBtn(icon('<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>') + '<span style="margin-left:5px">Download</span>', download);
+    bar.appendChild(mkBtn(icon('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-1"/>') + '<span style="margin-left:5px">' + L("undo", "Undo") + '</span>', undo));
+    const dl = mkBtn(icon('<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>') + '<span style="margin-left:5px">' + L("download", "Download") + '</span>', download);
+    dlBtn = dl;
     Object.assign(dl.style, { background: "#6d28d9", color: "#fff", border: "1px solid #6d28d9" });
     bar.appendChild(dl);
-    bar.appendChild(mkBtn(icon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>') + '<span style="margin-left:5px">Copy</span>', copy));
-    bar.appendChild(mkBtn(icon('<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>') + '<span style="margin-left:5px">Save</span>', save));
+    bar.appendChild(mkBtn(icon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>') + '<span style="margin-left:5px">' + L("copy", "Copy") + '</span>', copy));
+    bar.appendChild(mkBtn(icon('<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>') + '<span style="margin-left:5px">' + L("saveShot", "Save") + '</span>', save));
     bar.appendChild(sep());
-    bar.appendChild(mkBtn(icon('<path d="M6 6l12 12M18 6 6 18"/>'), close));
+    const x = mkBtn(icon('<path d="M6 6l12 12M18 6 6 18"/>'), close);
+    x.setAttribute("aria-label", L("close", "Close"));
+    x.title = L("close", "Close") + " (Esc)";
+    bar.appendChild(x);
 
-    hint = el("span", null, { marginLeft: "4px", color: "#9aa0ab", fontSize: "12px", fontWeight: "600" });
+    hint = el("span", { role: "status" }, { flexBasis: "100%", textAlign: "center", color: "#5b6172", fontSize: "12px", fontWeight: "600" });
     bar.appendChild(hint);
     return bar;
   }
@@ -173,7 +200,7 @@
       btns[k].style.borderColor = on ? "#c4b5fd" : "#e5e7eb";
       btns[k].style.color = on ? "#6d28d9" : "#16181d";
     }
-    if (hint) hint.textContent = t === "text" ? "Click to place text" : "Drag to draw";
+    if (hint) hint.textContent = t === "text" ? L("hintText", "Click to place text") : t === "redact" ? tt("redactHint", "Drag over anything private") : L("hintDraw", "Drag to draw");
     if (canvas) canvas.style.cursor = t === "text" ? "text" : "crosshair";
   }
 
@@ -251,7 +278,10 @@
     ctx.lineWidth = lineW;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    if (s.tool === "box") {
+    if (s.tool === "redact") {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1));
+    } else if (s.tool === "box") {
       ctx.strokeRect(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1));
     } else if (s.tool === "arrow") {
       const head = lineW * 5;
@@ -298,16 +328,16 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    flash("Downloaded ✓");
+    flash(L("downloaded", "Downloaded") + " ✓");
   }
 
   async function copy() {
     try {
       const blob = await toBlob();
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      flash("Copied ✓");
+      flash(L("copied", "Copied") + " ✓");
     } catch (e) {
-      flash("Copy blocked — use Download");
+      flash(L("failed", "Copy blocked"));
     }
   }
 
@@ -315,13 +345,117 @@
   // Not part of AI exports — a private archive on the device.
   async function save() {
     const W = window.WLN;
-    if (!W || !W.addShot) return flash("Save unavailable");
+    if (!W || !W.addShot) return flash(L("failed", "Save unavailable"));
     try {
       await W.addShot({ dataUrl: canvas.toDataURL("image/png"), url: location.href, title: document.title, w: canvas.width, h: canvas.height });
       close(); // saved to the gallery — dismiss the editor (Copy/Download leave it open)
     } catch (e) {
-      flash("Save failed — storage full?");
+      flash(L("failed", "Save failed"));
     }
+  }
+
+  /* ---------- team mode: send the shot the user is looking at ---------- */
+
+  const MAX_UPLOAD_BYTES = 4.5 * 1024 * 1024; // server accepts PNG up to 5 MB
+
+  function dataUrlBytes(dataUrl) {
+    return Math.floor((dataUrl.length - dataUrl.indexOf(",") - 1) * 0.75);
+  }
+
+  // PNG of exactly what is on the canvas (annotations and redactions baked in).
+  // Scaled down, at most a few times, if it would exceed the upload limit.
+  function exportForUpload() {
+    let out = canvas.toDataURL("image/png");
+    let scale = 1;
+    for (let i = 0; i < 4 && dataUrlBytes(out) > MAX_UPLOAD_BYTES; i++) {
+      scale *= 0.75;
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(canvas.width * scale));
+      c.height = Math.max(1, Math.round(canvas.height * scale));
+      c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
+      out = c.toDataURL("image/png");
+    }
+    return out;
+  }
+
+  function buildSendPanel(proje) {
+    const T = Team();
+    const row = el("div", { "data-wln-ui": "" }, {
+      display: "flex", flexDirection: "column", gap: "8px", margin: "8px 0 0", padding: "12px 14px",
+      background: "#fff", color: "#16181d", borderRadius: "14px", width: "min(760px, calc(100% - 32px))",
+      boxSizing: "border-box", boxShadow: "0 12px 34px rgba(0,0,0,.4)"
+    });
+    const label = el("div", null, { fontWeight: "700", fontSize: "13px", color: "#6d28d9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+    label.textContent = `${T.t("send")}: ${proje.ad || T.t("teamKey")}`;
+    const input = el("textarea", { rows: "3", maxlength: "5000", placeholder: T.t("shotNote") }, {
+      width: "100%", boxSizing: "border-box", minHeight: "72px", maxHeight: "180px", padding: "9px 11px",
+      border: "1px solid #d1d5db", borderRadius: "10px", fontFamily: "inherit", fontSize: "15px", lineHeight: "1.45",
+      color: "#111827", background: "#fff", outline: "none", resize: "none"
+    });
+    const foot = el("div", null, { display: "flex", alignItems: "center", gap: "10px" });
+    const msg = el("span", null, { flex: "1", minWidth: "0", fontSize: "12px", lineHeight: "1.35", color: "#6b7280" });
+    const say = (text, error) => {
+      msg.textContent = text || T.t("shotHint");
+      msg.style.color = text && error !== false ? "#dc2626" : "#6b7280";
+      msg.style.fontWeight = text && error !== false ? "600" : "400";
+    };
+    say("");
+    const btn = mkBtn(T.t("send"), doSend);
+    Object.assign(btn.style, { background: "#6d28d9", color: "#fff", border: "1px solid #6d28d9", padding: "10px 22px", fontSize: "14px", fontWeight: "700" });
+
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight + 2, 180) + "px";
+      say("");
+    });
+    input.addEventListener("focus", () => { input.style.borderColor = "#6d28d9"; });
+    input.addEventListener("blur", () => { input.style.borderColor = "#d1d5db"; });
+    // Keep the page's own shortcuts (and the overlay's Esc / Ctrl+Z) away while typing.
+    // Enter sends, Shift+Enter starts a new line.
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); doSend(); }
+    });
+    setTimeout(() => { try { input.focus(); } catch (e) {} }, 0);
+
+    async function doSend() {
+      const W = global.WLN;
+      const text = input.value.trim();
+      if (!text) { say(T.t("noteRequired")); input.focus(); return; }
+      if (!W || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = T.t("sending");
+      say("");
+      try {
+        // The shot travels with a page note; keep the note id so a retry
+        // re-sends the same request instead of creating a second one.
+        if (!sentNoteId) {
+          sentNoteId = (await W.add({
+            type: "page", url: location.href, title: document.title, comments: [W.mkComment(text)],
+            viewport: { w: window.innerWidth, h: window.innerHeight }
+          })).id;
+        }
+        else await W.setPrimaryComment(sentNoteId, text);
+        const r = await T.request({ type: "WLN_TEAM_SEND", noteId: sentNoteId, shot: exportForUpload() });
+        if (r.ok) {
+          btn.textContent = T.t("sent");
+          setTimeout(close, 700);
+          return;
+        }
+        say(T.errorText(r.error));
+      } catch (e) {
+        say(T.errorText("unknown"));
+      }
+      btn.disabled = false;
+      btn.textContent = T.t("retry");
+    }
+
+    foot.appendChild(msg);
+    foot.appendChild(btn);
+    row.appendChild(label);
+    row.appendChild(input);
+    row.appendChild(foot);
+    return row;
   }
 
   function flash(text) {
@@ -329,7 +463,7 @@
     const prev = hint.textContent;
     hint.textContent = text;
     hint.style.color = "#16a34a";
-    setTimeout(() => { if (hint) { hint.textContent = prev; hint.style.color = "#9aa0ab"; } }, 1600);
+    setTimeout(() => { if (hint) { hint.textContent = prev; hint.style.color = "#5b6172"; } }, 1600);
   }
 
   global.WLNAnnotate = { open, close };

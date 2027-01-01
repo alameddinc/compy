@@ -8,16 +8,20 @@ title: "Compy — Privacy Policy"
 
 # Compy — Privacy Policy
 
-_Last updated: 2026-07-06_
+_Last updated: 2027-01-01_
 
 Compy ("the extension") is a local-first highlighter and note-taking tool for the
 web. This policy explains exactly what data Compy handles and where it goes.
 
 ## The short version
 
-**Compy does not collect, transmit, sell, or share any of your data.** Everything
-you create stays on your own device, inside your browser. There are no accounts, no
-servers, no analytics, and no third-party services.
+**By default, Compy does not collect, transmit, sell, or share any of your data.**
+Everything you create stays on your own device, inside your browser. There are no
+accounts, no analytics, and no third-party services.
+
+The one exception is **team mode**, which is off until you enter a personal team key
+given to you by your team. It is described in its own section below. If you never
+enter a key, Compy makes no network requests at all.
 
 ## What Compy stores
 
@@ -31,11 +35,39 @@ When you use Compy, the following is saved **locally** in your browser via
 - **Your settings** — renamed color labels, custom colors, the optional "AI context"
   text, and export history (version records used to compute what's new).
 
-This data never leaves your device. It is not sent to us or to anyone else.
+Unless you use team mode, this data never leaves your device. It is not sent to us
+or to anyone else.
+
+## Team mode (optional)
+
+Team mode lets a team collect feedback on its own web pages. It starts only when you
+enter a personal team key, and it applies only to the page addresses your team has
+registered for its projects. On every other page Compy stays local.
+
+When you press **Send** on a note or a screenshot on one of those pages, Compy sends
+to your team's server (the address your team gave you):
+
+- the note text, the highlighted text with its surrounding context, and a short
+  description of where it sits on the page;
+- the page address and title;
+- your browser's name and major version (for example "Chrome 131") and the size of
+  the browser window when you made the note, so a layout problem can be reproduced;
+- the screenshot, if you chose to send one. You see the exact image before it is
+  sent and can black out anything private with the **Redact** tool.
+
+Your key identifies you to your team's server, so your teammates see who wrote each
+note. Compy also asks that server for your team's notes on the current page so it can
+show them in the popup.
+
+Nothing is sent automatically: a note or screenshot leaves your device only when you
+press Send. Notes on pages outside your team's projects are never sent. The team
+server is run by your team or by whoever your team chose; what is stored there, and
+for how long, is decided by them. Choose **Sign out** in the popup to remove the key
+and return to local-only use.
 
 ## What Compy does **not** do
 
-- No data is transmitted to any server. Compy has no backend.
+- Outside team mode, no data is transmitted to any server.
 - No analytics, telemetry, tracking pixels, fingerprinting, or advertising.
 - No selling or sharing of data with third parties.
 - No reading or collecting of page content beyond the text you explicitly highlight
@@ -63,8 +95,10 @@ and produced locally — copied to your clipboard or saved as a file you choose.
 
 ## Data retention and deletion
 
-Your data lives only in your browser. You can delete individual notes, bulk-delete,
-or remove everything at any time. Uninstalling the extension removes all stored data.
+Your data lives in your browser. You can delete individual notes, bulk-delete,
+or remove everything at any time. Uninstalling the extension removes all data stored
+on your device. Notes and screenshots you sent in team mode stay on your team's
+server; ask your team to remove them.
 
 ## Children
 

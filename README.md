@@ -1,7 +1,9 @@
 # Compy — Your memory & your AI's (Chrome Extension)
 
 Highlight & note anything on the web, then hand your AI a clean, versioned task list.
-**Local-first & private** — nothing leaves your machine. No account, no server, no tracking.
+**Local-first & private** — by default nothing leaves your machine. No account, no tracking.
+Optional **team mode**: enter a personal key and send notes and screenshots from your
+team's pages to your team's server (see [PRIVACY.md](PRIVACY.md)).
 
 ## Why Compy — notes for AI, for vibecoders
 
@@ -63,7 +65,7 @@ and it moves to the archive. It's a scratchpad for you and a work queue for your
 ## Data & privacy
 
 - Notes live in `chrome.storage.local` on your machine only.
-- The extension makes **no network requests**. Site avatars are generated locally (letter tiles),
+- Without a team key the extension makes **no network requests**. Site avatars are generated locally (letter tiles),
   not fetched from any favicon service.
 - Backups are files you control. Use the **encrypted** export if you'll store them in the cloud.
 
