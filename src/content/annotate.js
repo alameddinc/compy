@@ -373,35 +373,51 @@
   function buildSendPanel(proje) {
     const T = Team();
     const row = el("div", { "data-wln-ui": "" }, {
-      display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 0", padding: "8px 10px",
-      background: "#fff", color: "#16181d", borderRadius: "14px", width: "min(720px, calc(100% - 32px))",
+      display: "flex", flexDirection: "column", gap: "8px", margin: "8px 0 0", padding: "12px 14px",
+      background: "#fff", color: "#16181d", borderRadius: "14px", width: "min(760px, calc(100% - 32px))",
       boxSizing: "border-box", boxShadow: "0 12px 34px rgba(0,0,0,.4)"
     });
-    const label = el("span", null, { fontWeight: "700", fontSize: "12px", color: "#6d28d9", whiteSpace: "nowrap", maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis" });
-    label.textContent = proje.ad || T.t("teamKey");
-    const input = el("input", { type: "text", maxlength: "5000", placeholder: T.t("shotNote") }, {
-      flex: "1", minWidth: "0", height: "32px", padding: "0 10px", border: "1px solid #e5e7eb",
-      borderRadius: "9px", fontFamily: "inherit", fontSize: "14px", color: "#111827", background: "#fff", outline: "none"
+    const label = el("div", null, { fontWeight: "700", fontSize: "13px", color: "#6d28d9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+    label.textContent = `${T.t("send")}: ${proje.ad || T.t("teamKey")}`;
+    const input = el("textarea", { rows: "3", maxlength: "5000", placeholder: T.t("shotNote") }, {
+      width: "100%", boxSizing: "border-box", minHeight: "72px", maxHeight: "180px", padding: "9px 11px",
+      border: "1px solid #d1d5db", borderRadius: "10px", fontFamily: "inherit", fontSize: "15px", lineHeight: "1.45",
+      color: "#111827", background: "#fff", outline: "none", resize: "none"
     });
-    const msg = el("span", null, { fontWeight: "600", fontSize: "12px", lineHeight: "1.3", color: "#dc2626", maxWidth: "220px" });
+    const foot = el("div", null, { display: "flex", alignItems: "center", gap: "10px" });
+    const msg = el("span", null, { flex: "1", minWidth: "0", fontSize: "12px", lineHeight: "1.35", color: "#6b7280" });
+    const say = (text, error) => {
+      msg.textContent = text || T.t("shotHint");
+      msg.style.color = text && error !== false ? "#dc2626" : "#6b7280";
+      msg.style.fontWeight = text && error !== false ? "600" : "400";
+    };
+    say("");
     const btn = mkBtn(T.t("send"), doSend);
-    Object.assign(btn.style, { background: "#6d28d9", color: "#fff", border: "1px solid #6d28d9", padding: "8px 14px" });
+    Object.assign(btn.style, { background: "#6d28d9", color: "#fff", border: "1px solid #6d28d9", padding: "10px 22px", fontSize: "14px", fontWeight: "700" });
 
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight + 2, 180) + "px";
+      say("");
+    });
+    input.addEventListener("focus", () => { input.style.borderColor = "#6d28d9"; });
+    input.addEventListener("blur", () => { input.style.borderColor = "#d1d5db"; });
     // Keep the page's own shortcuts (and the overlay's Esc / Ctrl+Z) away while typing.
+    // Enter sends, Shift+Enter starts a new line.
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Enter") doSend();
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); doSend(); }
     });
+    setTimeout(() => { try { input.focus(); } catch (e) {} }, 0);
 
     async function doSend() {
       const W = global.WLN;
       const text = input.value.trim();
-      msg.style.color = "#dc2626";
-      if (!text) { msg.textContent = T.t("noteRequired"); input.focus(); return; }
+      if (!text) { say(T.t("noteRequired")); input.focus(); return; }
       if (!W || btn.disabled) return;
       btn.disabled = true;
       btn.textContent = T.t("sending");
-      msg.textContent = "";
+      say("");
       try {
         // The shot travels with a page note; keep the note id so a retry
         // re-sends the same request instead of creating a second one.
@@ -418,18 +434,19 @@
           setTimeout(close, 700);
           return;
         }
-        msg.textContent = T.errorText(r.error);
+        say(T.errorText(r.error));
       } catch (e) {
-        msg.textContent = T.errorText("unknown");
+        say(T.errorText("unknown"));
       }
       btn.disabled = false;
       btn.textContent = T.t("retry");
     }
 
+    foot.appendChild(msg);
+    foot.appendChild(btn);
     row.appendChild(label);
     row.appendChild(input);
-    row.appendChild(btn);
-    row.appendChild(msg);
+    row.appendChild(foot);
     return row;
   }
 

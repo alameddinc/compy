@@ -281,7 +281,6 @@
           <button class="wln-ed-del" title="Delete highlight">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
           </button>
-          <button class="wln-ed-send" hidden></button>
           <button class="wln-ed-done">Done</button>
         </div>
       </div>
@@ -378,24 +377,27 @@
     m.hidden = !text;
   }
 
-  // The Send button exists only on pages inside a team project.
+  // One button. On a page inside a team project "Done" also sends the note;
+  // everywhere else it only closes the editor.
   function syncSendButton(note) {
-    const btn = editor.querySelector(".wln-ed-send");
+    const btn = editor.querySelector(".wln-ed-done");
     editorMsg("");
-    if (!state.teamProj || !window.WLNTeam) { btn.hidden = true; return; }
-    const sent = !!(note.team && note.team.sentAt);
-    btn.hidden = false;
-    btn.disabled = sent;
-    btn.textContent = sent ? WLNTeam.t("sent") : WLNTeam.t("send");
-    btn.title = state.teamProj.ad || "";
+    btn.disabled = false;
+    btn.textContent = "Done";
+    btn.title = teamPending(note) ? `${WLNTeam.t("send")}: ${state.teamProj.ad || ""}` : "";
   }
 
-  async function sendEditing() {
+  function teamPending(note) {
+    return !!(state.teamProj && window.WLNTeam && note && !(note.team && note.team.sentAt));
+  }
+
+  async function doneEditing() {
     if (!alive()) return cleanup();
     const id = editingId;
     const note = noteById(id);
-    if (!id || !note) return;
-    const btn = editor.querySelector(".wln-ed-send");
+    if (!id || !note || !teamPending(note)) return closeEditor();
+    const btn = editor.querySelector(".wln-ed-done");
+    if (btn.disabled) return;
     const ta = editor.querySelector(".wln-ed-text");
     const text = ta.value;
     if (!text.trim()) { editorMsg(WLNTeam.t("noteRequired")); ta.focus(); return; }
@@ -409,10 +411,11 @@
     btn.textContent = WLNTeam.t("sending");
     editorMsg("");
     const r = await WLNTeam.request({ type: "WLN_TEAM_SEND", noteId: id });
+    if (r.ok) note.team = r.team;
     if (editingId !== id) return; // editor moved on while we were waiting
     if (r.ok) {
-      note.team = r.team;
       btn.textContent = WLNTeam.t("sent");
+      setTimeout(() => { if (editingId === id) closeEditor(); }, 700);
     } else {
       btn.disabled = false;
       btn.textContent = WLNTeam.t("retry");
@@ -422,7 +425,6 @@
 
   function wireEditor() {
     const ta = editor.querySelector(".wln-ed-text");
-    editor.querySelector(".wln-ed-send").addEventListener("click", sendEditing);
     ta.addEventListener("input", () => {
       if (!editingId) return;
       autoGrow(ta);
@@ -439,9 +441,9 @@
     });
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { closeEditor(); }
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { closeEditor(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { doneEditing(); }
     });
-    editor.querySelector(".wln-ed-done").addEventListener("click", closeEditor);
+    editor.querySelector(".wln-ed-done").addEventListener("click", doneEditing);
     editor.querySelector(".wln-ed-del").addEventListener("click", async () => {
       if (!editingId) return;
       await deleteNote(editingId);

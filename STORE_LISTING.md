@@ -49,7 +49,7 @@ PRIVATE BY DEFAULT
 
 TEAM MODE (OPTIONAL)
 • Got a personal key from your team? Enter it with your team's server address and Compy becomes a feedback tool for your team's own pages.
-• On those pages, write a note or take a screenshot and press Send. Your team sees it, replies, and marks it received, fixed or rejected; you see the status in the popup.
+• On those pages, write a note and press Done, or take a screenshot and press Send. Your team sees it, replies, and marks it received, fixed or rejected; you see the status in the popup.
 • You see every screenshot before it is sent, and the Redact tool blacks out anything private.
 • Nothing is sent automatically, and pages outside your team's projects are never sent. Sign out to go back to local-only.
 
@@ -69,7 +69,7 @@ Compy lets you highlight text and attach notes on any web page, then review, org
 
 **Host permissions (`<all_urls>`)**
 ```
-Compy displays your saved highlights and the note toolbar on the pages where you created them. Because you can annotate any site, it needs access to the pages you choose to use it on. It only renders and manages your own notes; it never reads page content beyond the text you explicitly highlight. Nothing is transmitted unless the user has entered a team key and presses Send on a note; the same permission lets the extension reach the team server address the user typed.
+Compy displays your saved highlights and the note toolbar on the pages where you created them. Because you can annotate any site, it needs access to the pages you choose to use it on. It only renders and manages your own notes; it never reads page content beyond the text you explicitly highlight. Nothing is transmitted unless the user has entered a team key and presses Done or Send on a note written on a page of their team's project; the same permission lets the extension reach the team server address the user typed.
 ```
 
 **scripting**
@@ -99,7 +99,7 @@ Adds right-click menu items to highlight the selection or add a page note.
 
 ## Data usage disclosures (Privacy tab checkboxes)
 - Does your extension collect or use user data? → **Yes, in optional team mode only.** Without a team key everything is stored locally and nothing is transmitted.
-- Data types to tick (team mode sends these to the team server the user entered, only when the user presses Send):
+- Data types to tick (team mode sends these to the team server the user entered, only when the user presses Done or Send on a team project page):
   - **Website content** — note text, highlighted text, screenshots.
   - **Web history** — the address and title of the pages the user sends notes about (not a browsing log).
   - **Authentication information** — the personal team key the user types.

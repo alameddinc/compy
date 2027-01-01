@@ -8,8 +8,9 @@ All notable changes to Compy. Dates are release-ready, not necessarily store-app
 - Enter your team's **server address** and your personal **team key** in the popup to join
   your team. Without a key Compy
   works exactly as before and makes no network requests.
-- On the pages your team registered for a project, notes get a **Send** button (in the
-  in-page editor and on popup cards). Sent notes show their status: new, received,
+- On the pages your team registered for a project, **Done** in the in-page editor also
+  sends the note to the team (one button, no extra step); popup cards get a **Send**
+  button for notes that were not sent yet. Sent notes show their status: new, received,
   fixed, rejected.
 - **Screenshot → Send**: write a short note under the toolbar and send the shot you are
   looking at. The new **Redact** tool draws solid black boxes over anything private.
