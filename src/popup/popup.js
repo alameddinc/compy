@@ -215,6 +215,7 @@
         <div class="team-txt" title="${esc(teamInfo.server || "")}">
           <div class="team-main">${esc(teamProj ? (teamProj.ad || L("tracked")) : T.t("notTeamPage"))}</div>
           <div class="team-who">${teamProj ? esc(L("tracked")) + " · " : ""}${esc(who)}</div>
+          <div class="team-who team-server">${esc(hostOf(teamInfo.server || ""))}</div>
         </div>
         <button id="teamOut" class="team-link" type="button">${esc(T.t("disconnect"))}</button>
       </div>${err}`;
@@ -507,6 +508,12 @@
   });
   $("#addPageNote").addEventListener("click", async () => {
     if (!pageUrl) return;
+    // Same path as the keyboard shortcut: the note opens in the page editor,
+    // where the one button saves it (and sends it on a team page).
+    if (hasContent) {
+      const r = await sendTab({ type: "WLN_ADD_PAGE_NOTE" });
+      if (r && r.ok) return window.close();
+    }
     const rec = await WLN.addPageNote(pageUrl, $("#pageTitle").textContent || L("thisPage"), "");
     await reloadState();
     const el = listEl.querySelector(`.card[data-id="${rec.id}"]`);

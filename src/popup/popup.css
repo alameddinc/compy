@@ -48,6 +48,8 @@
 .team-main { font-size: 13px; font-weight: 700; color: var(--text); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-who, .team-sub { font-size: 11.5px; line-height: 1.35; color: var(--text-2); }
 .team-who { overflow-wrap: anywhere; }
+.team-server { color: var(--text-3); }
+.team-server:empty { display: none; }
 .team-link {
   flex: none; height: 28px; padding: 0 8px; border-radius: 8px;
   font-size: 12px; font-weight: 600; color: var(--text-2);
