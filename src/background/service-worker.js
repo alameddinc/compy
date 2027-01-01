@@ -1,9 +1,11 @@
 /* Compy — background service worker (module).
-   Commands, context menus, per-tab badge. */
+   Commands, context menus, per-tab badge, team-mode requests. */
+
+import { handleTeamMessage } from "./team-api.js";
 
 const DASHBOARD_URL = chrome.runtime.getURL("dashboard/dashboard.html");
 const WELCOME_URL = chrome.runtime.getURL("welcome/welcome.html");
-const CONTENT_FILES = ["lib/store.js", "content/anchor.js", "content/highlighter.js", "content/annotate.js", "content/content.js"];
+const CONTENT_FILES = ["lib/store.js", "lib/team.js", "content/anchor.js", "content/highlighter.js", "content/annotate.js", "content/content.js"];
 
 function openDashboard() {
   chrome.tabs.create({ url: DASHBOARD_URL });
@@ -89,6 +91,7 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 /* ---- per-tab badge (orphans in red, else total count) ---- */
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (handleTeamMessage(msg, sender, sendResponse)) return true; // async response
   if (msg.type === "WLN_BADGE" && sender.tab && sender.tab.id != null) {
     const tabId = sender.tab.id;
     const orphans = msg.orphans || 0;

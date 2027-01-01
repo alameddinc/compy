@@ -2,6 +2,22 @@
 
 All notable changes to Compy. Dates are release-ready, not necessarily store-approval dates.
 
+## 1.4.0
+
+**New — Team mode (optional)**
+- Enter your team's **server address** and your personal **team key** in the popup to join
+  your team. Without a key Compy
+  works exactly as before and makes no network requests.
+- On the pages your team registered for a project, notes get a **Send** button (in the
+  in-page editor and on popup cards). Sent notes show their status: new, received,
+  fixed, rejected.
+- **Screenshot → Send**: write a short note under the toolbar and send the shot you are
+  looking at. The new **Redact** tool draws solid black boxes over anything private.
+- The popup lists your teammates' notes for the current page, with replies.
+- Pages outside your team's projects are never sent. Sending a note does not count as
+  an edit, so it stays out of the Copy-for-AI delta.
+- Team-mode texts follow the browser language (Turkish or English).
+
 ## 1.3.0
 
 **New — Notebooks & manual notes**

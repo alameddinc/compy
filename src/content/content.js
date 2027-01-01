@@ -10,10 +10,13 @@
     url: location.href,
     notes: [],                 // notes for current urlKey
     status: new Map(),         // id -> 'painted' | 'orphaned'
+    teamProj: null,            // team project this page belongs to (null = local only)
     suppress: false            // ignore self-inflicted mutations
   };
 
   const pageTitle = () => document.title || location.href;
+  // Window size when the note was made — layout bugs usually depend on it.
+  const viewport = () => ({ w: window.innerWidth, h: window.innerHeight });
 
   /* ---------- restore / orphan tracking ---------- */
 
@@ -45,8 +48,15 @@
     updateBadge();
   }
 
+  // Team mode: is this page inside one of the user's team projects?
+  async function refreshTeam() {
+    const info = window.WLNTeam ? await WLNTeam.getInfo() : null;
+    state.teamProj = info ? WLNTeam.projectFor(info, location.href) : null;
+  }
+
   async function loadForCurrentUrl() {
     state.url = location.href;
+    await refreshTeam();
     state.notes = await WLN.getForUrl(state.url);
     state.status.clear();
     restoreAll();
@@ -240,6 +250,7 @@
       textPos: desc.textPos,
       selector: cssPath(startEl),
       section: nearestSection(startEl),
+      viewport: viewport(),
       color
     });
     state.notes.push(note);
@@ -268,9 +279,11 @@
           <button class="wln-ed-del" title="Delete highlight">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
           </button>
+          <button class="wln-ed-send" hidden></button>
           <button class="wln-ed-done">Done</button>
         </div>
-      </div>`;
+      </div>
+      <div class="wln-ed-msg" hidden></div>`;
     document.body.appendChild(editor);
     editor.addEventListener("mousedown", (e) => e.stopPropagation());
 
@@ -304,6 +317,7 @@
     }
     ta.value = note.note || "";
     autoGrow(ta);
+    syncSendButton(note);
 
     editor.querySelectorAll(".wln-ed-colors .wln-swatch").forEach((b) =>
       b.classList.toggle("wln-active", b.dataset.color === note.color));
@@ -324,7 +338,7 @@
 
   async function createPageNote() {
     if (!alive()) return cleanup();
-    const note = await WLN.addPageNote(location.href, pageTitle(), "");
+    const note = await WLN.add({ type: "page", url: location.href, title: pageTitle(), viewport: viewport() });
     state.notes.push(note);
     updateBadge();
     hideToolbar();
@@ -354,8 +368,59 @@
     ta.style.height = Math.min(ta.scrollHeight, 260) + "px";
   }
 
+  /* ---------- team: send the open note ---------- */
+
+  function editorMsg(text) {
+    const m = editor.querySelector(".wln-ed-msg");
+    m.textContent = text || "";
+    m.hidden = !text;
+  }
+
+  // The Send button exists only on pages inside a team project.
+  function syncSendButton(note) {
+    const btn = editor.querySelector(".wln-ed-send");
+    editorMsg("");
+    if (!state.teamProj || !window.WLNTeam) { btn.hidden = true; return; }
+    const sent = !!(note.team && note.team.sentAt);
+    btn.hidden = false;
+    btn.disabled = sent;
+    btn.textContent = sent ? WLNTeam.t("sent") : WLNTeam.t("send");
+    btn.title = state.teamProj.ad || "";
+  }
+
+  async function sendEditing() {
+    if (!alive()) return cleanup();
+    const id = editingId;
+    const note = noteById(id);
+    if (!id || !note) return;
+    const btn = editor.querySelector(".wln-ed-send");
+    const ta = editor.querySelector(".wln-ed-text");
+    const text = ta.value;
+    if (!text.trim()) { editorMsg(WLNTeam.t("noteRequired")); ta.focus(); return; }
+
+    // Flush the pending autosave so the server gets exactly what is on screen.
+    clearTimeout(saveTimer);
+    await WLN.setPrimaryComment(id, text);
+    note.note = text;
+
+    btn.disabled = true;
+    btn.textContent = WLNTeam.t("sending");
+    editorMsg("");
+    const r = await WLNTeam.request({ type: "WLN_TEAM_SEND", noteId: id });
+    if (editingId !== id) return; // editor moved on while we were waiting
+    if (r.ok) {
+      note.team = r.team;
+      btn.textContent = WLNTeam.t("sent");
+    } else {
+      btn.disabled = false;
+      btn.textContent = WLNTeam.t("retry");
+      editorMsg(WLNTeam.errorText(r.error));
+    }
+  }
+
   function wireEditor() {
     const ta = editor.querySelector(".wln-ed-text");
+    editor.querySelector(".wln-ed-send").addEventListener("click", sendEditing);
     ta.addEventListener("input", () => {
       if (!editingId) return;
       autoGrow(ta);
@@ -549,6 +614,11 @@
     watchSpaNavigation();
     loadForCurrentUrl();
   }
+
+  // Key entered / removed / projects changed elsewhere → re-check this page.
+  if (window.WLNTeam) WLNTeam.onChanged(() => {
+    refreshTeam().then(() => { if (editingId && noteById(editingId)) syncSendButton(noteById(editingId)); });
+  });
 
   // Load merged colors (custom + renamed labels) before building UI.
   WLN.loadColors().finally(() => {

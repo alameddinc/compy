@@ -372,6 +372,16 @@
       await set({ [NOTES_KEY]: raw });
       return c;
     },
+    // Team-mode bookkeeping for a note ({ sentAt, projeId, projeAd, durum, shot }).
+    // Does NOT touch updatedAt: sending a note to the team is not a content edit.
+    async setTeamMeta(id, team) {
+      const raw = await get(NOTES_KEY, []);
+      const n = raw.find((x) => x.id === id);
+      if (!n) return null;
+      n.team = team || null;
+      await set({ [NOTES_KEY]: raw });
+      return n;
+    },
     // Mark an export version "done": archive every note it covered, so they
     // leave the active board and future deltas.
     async markExportDone(scopeKey, version, done = true) {

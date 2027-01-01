@@ -131,3 +131,34 @@ kbd {
   display: inline-flex; align-items: center; height: 18px; padding: 0 7px;
   border-radius: 999px; font-size: 10px; font-weight: 700; background: var(--primary-soft); color: var(--primary);
 }
+
+/* ---------- team mode ---------- */
+.team-bar { padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.team-bar[hidden] { display: none; }
+.team-link { font-size: 12px; font-weight: 600; color: var(--primary); padding: 0; }
+.team-link:hover { text-decoration: underline; }
+.team-form { display: flex; gap: 6px; flex-wrap: wrap; }
+.team-form input {
+  flex: 1 1 150px; min-width: 0; height: 30px; padding: 0 9px; font-size: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--text); outline: none;
+}
+.team-form input[hidden] { display: none; }
+.team-form input:focus { border-color: var(--primary); }
+.team-row { display: flex; align-items: center; gap: 8px; }
+.team-who { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-on { background: var(--primary-soft); color: var(--primary); }
+.team-off { font-size: 11px; color: var(--text-3); }
+.team-err { margin-top: 6px; font-size: 12px; color: var(--danger); }
+.mini.send:hover { background: var(--primary-soft); color: var(--primary); }
+.card-team { background: var(--surface); }
+.card-reply { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--border); font-size: 12px; color: var(--text-2); }
+.st {
+  display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; white-space: nowrap; background: var(--surface-2); color: var(--text-2);
+}
+.st-yeni { background: var(--primary-soft); color: var(--primary); }
+.st-alindi { background: var(--warn-soft); color: var(--warn); }
+.st-duzeltildi { background: #dcfce7; color: #15803d; }
+.st-reddedildi { background: var(--danger-soft); color: var(--danger); }
+.team-other { display: block; margin-top: 6px; font-size: 11px; font-weight: 500; color: var(--text-3); }

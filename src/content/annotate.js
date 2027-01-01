@@ -39,17 +39,25 @@
   function close() {
     if (host && host.parentNode) host.parentNode.removeChild(host);
     host = null;
+    sendPanel = null;
+    sentNoteId = null;
     document.removeEventListener("keydown", onKey, true);
   }
 
   function onKey(e) {
     if (!host) return;
+    const typing = e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA");
+    if (typing && e.key !== "Escape") return; // leave Ctrl+Z etc. to the text field
     if (e.key === "Escape") { e.preventDefault(); close(); }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
   }
 
   // ---- state (module-scoped, single overlay) ----
   let ctx, canvas, image, shapes, tool, color, lineW, dragging, start, hint, textInput;
+  let sendPanel = null;   // team mode: note + Send row under the toolbar
+  let sentNoteId = null;  // note created for this shot (reused when retrying)
+  const Team = () => global.WLNTeam || null;
+  const tt = (key, fallback) => (Team() ? Team().t(key) : fallback);
 
   function build(img) {
     image = img;
@@ -67,6 +75,15 @@
     });
 
     host.appendChild(buildToolbar());
+    // Team mode: on a team-project page, offer to send the (reviewed) shot.
+    const T = Team();
+    if (T) T.getInfo().then((info) => {
+      const proje = info ? T.projectFor(info, location.href) : null;
+      if (proje && host && !sendPanel) {
+        sendPanel = buildSendPanel(proje);
+        host.insertBefore(sendPanel, host.children[1] || null);
+      }
+    });
 
     const stage = el("div", null, {
       flex: "1", width: "100%", display: "grid", placeItems: "center",
@@ -106,7 +123,9 @@
     const tools = [
       ["box", "Box", icon('<rect x="4" y="5" width="16" height="14" rx="2"/>')],
       ["arrow", "Arrow", icon('<path d="M5 19 19 5"/><path d="M11 5h8v8"/>')],
-      ["text", "Text", icon('<path d="M5 6h14M12 6v13M9 19h6"/>')]
+      ["text", "Text", icon('<path d="M5 6h14M12 6v13M9 19h6"/>')],
+      // Solid black box: hides passwords, tokens, personal data before sharing.
+      ["redact", tt("redact", "Redact"), icon('<rect x="3" y="8" width="18" height="8" rx="1.5" fill="currentColor"/>')]
     ];
     const toolBtns = {};
     for (const [key, label, svg] of tools) {
@@ -173,7 +192,7 @@
       btns[k].style.borderColor = on ? "#c4b5fd" : "#e5e7eb";
       btns[k].style.color = on ? "#6d28d9" : "#16181d";
     }
-    if (hint) hint.textContent = t === "text" ? "Click to place text" : "Drag to draw";
+    if (hint) hint.textContent = t === "text" ? "Click to place text" : t === "redact" ? tt("redactHint", "Drag over anything private") : "Drag to draw";
     if (canvas) canvas.style.cursor = t === "text" ? "text" : "crosshair";
   }
 
@@ -251,7 +270,10 @@
     ctx.lineWidth = lineW;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    if (s.tool === "box") {
+    if (s.tool === "redact") {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1));
+    } else if (s.tool === "box") {
       ctx.strokeRect(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1));
     } else if (s.tool === "arrow") {
       const head = lineW * 5;
@@ -322,6 +344,93 @@
     } catch (e) {
       flash("Save failed — storage full?");
     }
+  }
+
+  /* ---------- team mode: send the shot the user is looking at ---------- */
+
+  const MAX_UPLOAD_BYTES = 4.5 * 1024 * 1024; // server accepts PNG up to 5 MB
+
+  function dataUrlBytes(dataUrl) {
+    return Math.floor((dataUrl.length - dataUrl.indexOf(",") - 1) * 0.75);
+  }
+
+  // PNG of exactly what is on the canvas (annotations and redactions baked in).
+  // Scaled down, at most a few times, if it would exceed the upload limit.
+  function exportForUpload() {
+    let out = canvas.toDataURL("image/png");
+    let scale = 1;
+    for (let i = 0; i < 4 && dataUrlBytes(out) > MAX_UPLOAD_BYTES; i++) {
+      scale *= 0.75;
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(canvas.width * scale));
+      c.height = Math.max(1, Math.round(canvas.height * scale));
+      c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
+      out = c.toDataURL("image/png");
+    }
+    return out;
+  }
+
+  function buildSendPanel(proje) {
+    const T = Team();
+    const row = el("div", { "data-wln-ui": "" }, {
+      display: "flex", alignItems: "center", gap: "8px", margin: "8px 0 0", padding: "8px 10px",
+      background: "#fff", color: "#16181d", borderRadius: "14px", width: "min(720px, calc(100% - 32px))",
+      boxSizing: "border-box", boxShadow: "0 12px 34px rgba(0,0,0,.4)"
+    });
+    const label = el("span", null, { fontWeight: "700", fontSize: "12px", color: "#6d28d9", whiteSpace: "nowrap", maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis" });
+    label.textContent = proje.ad || T.t("teamKey");
+    const input = el("input", { type: "text", maxlength: "5000", placeholder: T.t("shotNote") }, {
+      flex: "1", minWidth: "0", height: "32px", padding: "0 10px", border: "1px solid #e5e7eb",
+      borderRadius: "9px", fontFamily: "inherit", fontSize: "14px", color: "#111827", background: "#fff", outline: "none"
+    });
+    const msg = el("span", null, { fontWeight: "600", fontSize: "12px", lineHeight: "1.3", color: "#dc2626", maxWidth: "220px" });
+    const btn = mkBtn(T.t("send"), doSend);
+    Object.assign(btn.style, { background: "#6d28d9", color: "#fff", border: "1px solid #6d28d9", padding: "8px 14px" });
+
+    // Keep the page's own shortcuts (and the overlay's Esc / Ctrl+Z) away while typing.
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") doSend();
+    });
+
+    async function doSend() {
+      const W = global.WLN;
+      const text = input.value.trim();
+      msg.style.color = "#dc2626";
+      if (!text) { msg.textContent = T.t("noteRequired"); input.focus(); return; }
+      if (!W || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = T.t("sending");
+      msg.textContent = "";
+      try {
+        // The shot travels with a page note; keep the note id so a retry
+        // re-sends the same request instead of creating a second one.
+        if (!sentNoteId) {
+          sentNoteId = (await W.add({
+            type: "page", url: location.href, title: document.title, comments: [W.mkComment(text)],
+            viewport: { w: window.innerWidth, h: window.innerHeight }
+          })).id;
+        }
+        else await W.setPrimaryComment(sentNoteId, text);
+        const r = await T.request({ type: "WLN_TEAM_SEND", noteId: sentNoteId, shot: exportForUpload() });
+        if (r.ok) {
+          btn.textContent = T.t("sent");
+          setTimeout(close, 700);
+          return;
+        }
+        msg.textContent = T.errorText(r.error);
+      } catch (e) {
+        msg.textContent = T.errorText("unknown");
+      }
+      btn.disabled = false;
+      btn.textContent = T.t("retry");
+    }
+
+    row.appendChild(label);
+    row.appendChild(input);
+    row.appendChild(btn);
+    row.appendChild(msg);
+    return row;
   }
 
   function flash(text) {

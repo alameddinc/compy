@@ -11,11 +11,17 @@
   let siteNotes = [];    // same origin, other pages
   let hasContent = false;
   let filter = "";
+  let teamInfo = null;   // { server, kisi, takim, projeler } when a key is entered
+  let teamProj = null;   // team project the current page belongs to
+  let teamItems = [];    // this page's requests from teammates (server)
+  let teamError = "";
+  const T = WLNTeam;
 
   const ICON = {
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
     ghost: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10h.01M15 10h.01M4 20V10a8 8 0 0 1 16 0v10l-3-2-2 2-3-2-3 2-2-2Z"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>',
     ext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>'
   };
 
@@ -83,6 +89,133 @@
     notes.sort(byUpdated);
     siteNotes.sort(byUpdated);
     render();
+    loadTeam();
+  }
+
+  /* ---------- team mode ---------- */
+
+  async function loadTeam() {
+    teamInfo = await T.getInfo();
+    teamProj = teamInfo ? T.projectFor(teamInfo, pageUrl) : null;
+    teamItems = [];
+    teamError = "";
+    renderTeamBar();
+    render();
+    if (!teamInfo) return;
+
+    // Projects can change on the server; a revoked key drops us back to local-only.
+    const fresh = await T.request({ type: "WLN_TEAM_REFRESH" });
+    if (fresh.ok) {
+      teamInfo = fresh.info;
+      teamProj = T.projectFor(teamInfo, pageUrl);
+    } else if (fresh.error === "unauthorized") {
+      teamInfo = null; teamProj = null;
+      teamError = T.errorText("unauthorized");
+      renderTeamBar(); render();
+      return;
+    }
+    if (teamProj) {
+      const r = await T.request({ type: "WLN_TEAM_LIST", url: pageUrl });
+      if (r.ok) {
+        teamItems = r.talepler || [];
+        await reloadState(); // statuses of my own notes may have changed
+      } else {
+        teamError = T.errorText(r.error);
+      }
+    }
+    renderTeamBar();
+    render();
+  }
+
+  function renderTeamBar(formOpen) {
+    const bar = $("#team");
+    bar.hidden = false;
+    const err = teamError ? `<div class="team-err">${esc(teamError)}</div>` : "";
+
+    if (!teamInfo) {
+      if (!formOpen && !teamError) {
+        bar.innerHTML = `<button id="teamOpen" class="team-link">${esc(T.t("enterKey"))}</button>`;
+        $("#teamOpen").addEventListener("click", () => renderTeamBar(true));
+        return;
+      }
+      bar.innerHTML = `
+        <form id="teamForm" class="team-form">
+          <input id="teamServer" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(T.t("serverPlaceholder"))}" aria-label="${esc(T.t("serverPlaceholder"))}" value="${esc(T.DEFAULT_SERVER)}" ${T.DEFAULT_SERVER ? "hidden" : ""} />
+          <input id="teamKey" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="${esc(T.t("keyPlaceholder"))}" aria-label="${esc(T.t("teamKey"))}" />
+          <button class="btn btn-primary btn-sm" type="submit">${esc(T.t("connect"))}</button>
+        </form>
+        ${T.DEFAULT_SERVER ? `<button id="teamOther" class="team-link team-other">${esc(T.t("otherServer"))}</button>` : ""}${err}`;
+      (T.DEFAULT_SERVER ? $("#teamKey") : $("#teamServer")).focus();
+      // The server address is pre-filled; only a team with its own server needs to see it.
+      const other = $("#teamOther");
+      if (other) other.addEventListener("click", () => { $("#teamServer").hidden = false; other.remove(); $("#teamServer").focus(); });
+      $("#teamForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = e.target.querySelector("button");
+        btn.disabled = true;
+        const r = await T.request({ type: "WLN_TEAM_CONNECT", key: $("#teamKey").value, server: $("#teamServer").value });
+        if (r.ok) { teamError = ""; return loadTeam(); }
+        teamError = T.errorText(r.error);
+        const key = $("#teamKey").value, server = $("#teamServer").value;
+        renderTeamBar(true);
+        $("#teamKey").value = key; $("#teamServer").value = server;
+        if (server !== T.DEFAULT_SERVER && $("#teamOther")) $("#teamOther").click();
+      });
+      return;
+    }
+
+    const who = [teamInfo.takim && teamInfo.takim.ad, teamInfo.kisi && teamInfo.kisi.ad].filter(Boolean).join(" · ");
+    const where = teamProj
+      ? `<span class="pill team-on">${esc(teamProj.ad || "")}</span>`
+      : `<span class="team-off">${esc(T.t("notTeamPage"))}</span>`;
+    bar.innerHTML = `
+      <div class="team-row">
+        <div class="team-who" title="${esc(teamInfo.server || "")}">${esc(who)}</div>
+        ${where}
+        <button id="teamOut" class="team-link">${esc(T.t("disconnect"))}</button>
+      </div>${err}`;
+    $("#teamOut").addEventListener("click", async () => {
+      await T.request({ type: "WLN_TEAM_DISCONNECT" });
+      teamError = "";
+      loadTeam();
+    });
+  }
+
+  function statusPill(durum) {
+    return `<span class="st st-${esc(durum || "yeni")}">${esc(T.statusLabel(durum))}</span>`;
+  }
+
+  async function sendNote(n, btn) {
+    btn.disabled = true;
+    const r = await T.request({ type: "WLN_TEAM_SEND", noteId: n.id });
+    if (r.ok) { teamError = ""; await reloadState(); }
+    else { teamError = T.errorText(r.error); btn.disabled = false; }
+    renderTeamBar();
+  }
+
+  // A teammate's request on this page (read-only here; replies and status
+  // changes happen on the team page).
+  function teamCard(x) {
+    const el = document.createElement("div");
+    el.className = "card card-team";
+    const quote = x.konum && x.konum.quote ? `<div class="card-quote">${esc(x.konum.quote)}</div>` : "";
+    const replies = (Array.isArray(x.cevaplar) ? x.cevaplar : []).map((c) =>
+      `<div class="card-reply"><b>${esc((c.yazan && c.yazan.ad) || "")}</b> ${esc(c.metin || "")}</div>`).join("");
+    const when = Date.parse(x.zaman || x.sunucu_zamani || "");
+    el.innerHTML = `
+      <div class="card-rail" style="background:var(--primary)"></div>
+      <div class="card-body">
+        ${quote}
+        <div class="card-note">${esc(x.not || "")}</div>
+        ${replies}
+        <div class="card-meta">
+          ${statusPill(x.durum)}
+          <span class="card-time">${esc((x.yazan && x.yazan.ad) || "")}</span>
+          ${x.ekran_goruntusu ? `<span class="card-time">${esc(T.t("hasShot"))}</span>` : ""}
+          ${when ? `<span class="card-time">${timeAgo(when)}</span>` : ""}
+        </div>
+      </div>`;
+    return el;
   }
 
   const hostOf = (u) => { try { return new URL(u).host; } catch { return ""; } };
@@ -117,7 +250,11 @@
     const onShown = notes.filter(matches);
     const siteShown = siteNotes.filter(matches);
 
-    if (!notes.length && !siteNotes.length) return renderEmpty();
+    // Teammates' requests: everything on the server that isn't one of my own notes here.
+    const ownIds = new Set(notes.map((n) => String(n.id).toLowerCase()));
+    const teamShown = teamProj ? teamItems.filter((x) => !ownIds.has(String(x.id).toLowerCase())) : [];
+
+    if (!notes.length && !siteNotes.length && !teamShown.length) return renderEmpty();
 
     listEl.innerHTML = "";
     if (onShown.length) {
@@ -129,7 +266,11 @@
       listEl.appendChild(divider("Elsewhere on this site", siteShown.length));
       for (const n of siteShown) listEl.appendChild(card(n, true));
     }
-    if (!onShown.length && !siteShown.length) {
+    if (teamShown.length) {
+      listEl.appendChild(divider(T.t("fromTeam"), teamShown.length));
+      for (const x of teamShown) listEl.appendChild(teamCard(x));
+    }
+    if (!onShown.length && !siteShown.length && !teamShown.length) {
       listEl.innerHTML = `<div class="empty"><p>No notes match “${esc(filter)}”.</p></div>`;
     }
   }
@@ -179,6 +320,7 @@
         ${tagRow}
         <div class="card-meta">
           ${where}
+          ${n.team && n.team.sentAt ? statusPill(n.team.durum) : ""}
           ${n.orphaned ? `<span class="tag-orphan">${ICON.ghost} not on page</span>` : ""}
           ${comments.length > 1 ? `<span class="card-time">${comments.length} notes</span>` : ""}
           <span class="card-time">${timeAgo(n.updatedAt)}</span>
@@ -188,12 +330,15 @@
         ${external
           ? `<button class="mini" data-act="open" title="Open this page" aria-label="Open">${ICON.ext}</button>`
           : `<button class="mini" data-act="edit" title="Edit notes" aria-label="Edit">${ICON.edit}</button>`}
+        ${!external && teamProj && !(n.team && n.team.sentAt) && comments.length
+          ? `<button class="mini send" data-act="send" title="${esc(T.t("send"))}" aria-label="${esc(T.t("send"))}">${ICON.send}</button>` : ""}
         <button class="mini danger" data-act="del" title="Delete" aria-label="Delete">${ICON.trash}</button>
       </div>`;
 
     el.addEventListener("click", async (e) => {
       const act = e.target.closest("[data-act]")?.dataset.act;
       if (act === "del") return del(n.id, el);
+      if (act === "send") return sendNote(n, e.target.closest("[data-act]"));
       if (external || act === "open") {
         // Off-page note: navigate to its page (highlight re-anchors there).
         chrome.tabs.create({ url: n.url });
