@@ -127,7 +127,9 @@
     toolbar.addEventListener("click", (e) => {
       const sw = e.target.closest(".wln-swatch");
       const nb = e.target.closest('[data-act="note"]');
-      if (sw) createFromSelection(sw.dataset.color, false);
+      // On a team page a highlight is feedback in the making: open the editor
+      // right away so the note field and the Send button are in front of the user.
+      if (sw) createFromSelection(sw.dataset.color, !!state.teamProj);
       else if (nb) createFromSelection(WLN.DEFAULT_COLOR, true);
     });
     wireSwatchTips(toolbar.querySelector(".wln-swatches"));
