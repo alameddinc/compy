@@ -104,6 +104,8 @@
   /* ---------- selection toolbar ---------- */
 
   let toolbar, editor;
+  const L = (key, vars) => (window.WLNI18n ? WLNI18n.t(key, vars) : key);
+  const escAttr = (v) => String(v || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   function buildToolbar() {
     toolbar = document.createElement("div");
@@ -112,15 +114,16 @@
     toolbar.style.display = "none";
     const colors = Object.keys(WLN.COLORS).map((key) => {
       const c = WLN.COLORS[key];
-      return `<button class="wln-swatch" data-color="${key}" aria-label="${c.label}" style="--sw:${c.dot}"></button>`;
+      return `<button class="wln-swatch" type="button" data-color="${key}" aria-label="${escAttr(c.label)}" style="--sw:${c.dot}"></button>`;
     }).join("");
+    toolbar.setAttribute("role", "toolbar");
     toolbar.innerHTML = `
-      <div class="wln-swatches">${colors}</div>
+      <button class="wln-tb-btn" data-act="note" type="button" title="${escAttr(L("tbNoteTitle"))}">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        ${escAttr(L("tbNote"))}
+      </button>
       <span class="wln-sep"></span>
-      <button class="wln-tb-btn" data-act="note" title="Highlight + add note">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        Note
-      </button>`;
+      <div class="wln-swatches">${colors}</div>`;
     document.body.appendChild(toolbar);
 
     toolbar.addEventListener("mousedown", (e) => e.preventDefault()); // keep selection
@@ -274,24 +277,25 @@
     editor.style.display = "none";
     editor.innerHTML = `
       <div class="wln-ed-quote"></div>
-      <textarea class="wln-ed-text" placeholder="Add a note…" rows="3"></textarea>
+      <textarea class="wln-ed-text" rows="3"></textarea>
       <div class="wln-ed-row">
         <div class="wln-ed-colors"></div>
         <div class="wln-ed-actions">
-          <button class="wln-ed-del" title="Delete highlight">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+          <button class="wln-ed-del" type="button" title="${escAttr(L("delHighlight"))}" aria-label="${escAttr(L("delHighlight"))}">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
           </button>
-          <button class="wln-ed-done">Done</button>
+          <button class="wln-ed-done" type="button"></button>
         </div>
       </div>
-      <div class="wln-ed-msg" hidden></div>`;
+      <div class="wln-ed-to" hidden></div>
+      <div class="wln-ed-msg" role="status" hidden></div>`;
     document.body.appendChild(editor);
     editor.addEventListener("mousedown", (e) => e.stopPropagation());
 
     const colors = editor.querySelector(".wln-ed-colors");
     colors.innerHTML = Object.keys(WLN.COLORS).map((key) => {
       const c = WLN.COLORS[key];
-      return `<button class="wln-swatch" data-color="${key}" aria-label="${c.label}" style="--sw:${c.dot}"></button>`;
+      return `<button class="wln-swatch" type="button" data-color="${key}" aria-label="${escAttr(c.label)}" style="--sw:${c.dot}"></button>`;
     }).join("");
     wireSwatchTips(colors);
   }
@@ -308,7 +312,7 @@
     const q = editor.querySelector(".wln-ed-quote");
     const colorsRow = editor.querySelector(".wln-ed-colors");
     if (isPage) {
-      q.textContent = "📄 Page note — not tied to any text";
+      q.textContent = L("edPageLabel");
       q.classList.add("wln-ed-pagelabel");
       colorsRow.style.display = "none";
     } else {
@@ -381,11 +385,22 @@
   // everywhere else it only closes the editor.
   function syncSendButton(note) {
     const btn = editor.querySelector(".wln-ed-done");
+    const ta = editor.querySelector(".wln-ed-text");
+    const pending = teamPending(note);
     editorMsg("");
     btn.disabled = false;
-    btn.textContent = "Done";
-    btn.title = teamPending(note) ? `${WLNTeam.t("send")}: ${state.teamProj.ad || ""}` : "";
+    btn.classList.toggle("wln-ed-sends", pending);
+    // Where the note goes is said in words: the button reads "Send" only when it sends.
+    btn.innerHTML = pending ? SEND_ICON + `<span>${escAttr(WLNTeam.t("send"))}</span>` : `<span>${escAttr(L("done"))}</span>`;
+    btn.title = pending ? L("edGoesTo", { p: state.teamProj.ad || "" }) : "";
+    ta.placeholder = L(pending ? "edPlaceholderTeam" : "edPlaceholder");
+    ta.setAttribute("aria-label", ta.placeholder);
+    const to = editor.querySelector(".wln-ed-to");
+    to.hidden = !pending;
+    to.textContent = pending ? L("edGoesTo", { p: state.teamProj.ad || "" }) : "";
   }
+  const SEND_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>';
+  const setDoneLabel = (text) => { const sp = editor.querySelector(".wln-ed-done span"); if (sp) sp.textContent = text; };
 
   function teamPending(note) {
     return !!(state.teamProj && window.WLNTeam && note && !(note.team && note.team.sentAt));
@@ -408,17 +423,17 @@
     note.note = text;
 
     btn.disabled = true;
-    btn.textContent = WLNTeam.t("sending");
+    setDoneLabel(WLNTeam.t("sending"));
     editorMsg("");
     const r = await WLNTeam.request({ type: "WLN_TEAM_SEND", noteId: id });
     if (r.ok) note.team = r.team;
     if (editingId !== id) return; // editor moved on while we were waiting
     if (r.ok) {
-      btn.textContent = WLNTeam.t("sent");
+      setDoneLabel(WLNTeam.t("sent"));
       setTimeout(() => { if (editingId === id) closeEditor(); }, 700);
     } else {
       btn.disabled = false;
-      btn.textContent = WLNTeam.t("retry");
+      setDoneLabel(WLNTeam.t("retry"));
       editorMsg(WLNTeam.errorText(r.error));
     }
   }

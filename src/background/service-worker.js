@@ -5,7 +5,7 @@ import { handleTeamMessage } from "./team-api.js";
 
 const DASHBOARD_URL = chrome.runtime.getURL("dashboard/dashboard.html");
 const WELCOME_URL = chrome.runtime.getURL("welcome/welcome.html");
-const CONTENT_FILES = ["lib/store.js", "lib/team.js", "content/anchor.js", "content/highlighter.js", "content/annotate.js", "content/content.js"];
+const CONTENT_FILES = ["lib/store.js", "lib/i18n.js", "lib/team.js", "content/anchor.js", "content/highlighter.js", "content/annotate.js", "content/content.js"];
 
 function openDashboard() {
   chrome.tabs.create({ url: DASHBOARD_URL });

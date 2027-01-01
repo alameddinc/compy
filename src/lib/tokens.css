@@ -6,14 +6,17 @@
   --border: #e6e8f0;
   --text: #1a1d29;
   --text-2: #5b6172;
-  --text-3: #8b90a1;
+  --text-3: #666c7e;
   --primary: #6d28d9;
   --primary-hover: #5b21b6;
   --primary-soft: #f3eefe;
-  --danger: #ef4444;
+  --on-primary: #ffffff;
+  --danger: #dc2626;
   --danger-soft: #fef2f2;
-  --warn: #f59e0b;
+  --warn: #b45309;
   --warn-soft: #fff7ea;
+  --ok: #15803d;
+  --ok-soft: #dcfce7;
   --shadow-sm: 0 1px 2px rgba(16, 18, 33, 0.06);
   --shadow: 0 6px 20px rgba(16, 18, 33, 0.10);
   --shadow-lg: 0 16px 40px rgba(16, 18, 33, 0.16);
@@ -31,14 +34,17 @@
     --border: #2c313f;
     --text: #eef0f6;
     --text-2: #a6acbd;
-    --text-3: #767c8d;
+    --text-3: #9aa0b2;
     --primary: #a78bfa;
     --primary-hover: #c4b5fd;
     --primary-soft: #2c2352;
+    --on-primary: #1b1033;
     --danger: #f87171;
     --danger-soft: #2a1a1a;
     --warn: #fbbf24;
     --warn-soft: #2a2213;
+    --ok: #4ade80;
+    --ok-soft: #12291b;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
@@ -61,9 +67,10 @@ input, textarea { font-family: inherit; }
   background: var(--surface-2); transition: background 120ms ease, transform 80ms ease, filter 120ms;
 }
 .btn:hover { filter: brightness(0.97); }
-.btn:active { transform: translateY(1px); }
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.55; cursor: default; }
 .btn svg { width: 16px; height: 16px; }
-.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary { background: var(--primary); color: var(--on-primary); }
 .btn-primary:hover { background: var(--primary-hover); filter: none; }
 .btn-ghost { background: transparent; }
 .btn-ghost:hover { background: var(--surface-2); }
@@ -76,3 +83,7 @@ input, textarea { font-family: inherit; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

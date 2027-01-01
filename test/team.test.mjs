@@ -1,4 +1,4 @@
-// Run: node --test test/team.test.mjs
+// Run: node --test test/team.test.mjs   (all tests: node --test test/*.test.mjs)
 // Team mode: address rules (lib/team.js) and the server client (background/team-api.js)
 // against a fake chrome.storage and a fake fetch. No network.
 import { test, beforeEach } from "node:test";
